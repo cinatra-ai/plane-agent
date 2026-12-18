@@ -3,7 +3,7 @@
   "component_type": "Flow",
   "id": "plane-agent-flow",
   "name": "Plane",
-  "description": "The Plane agent: sets up a project in the configured Plane project from a Cinatra project template (one work item per task, with its start and due dates counted from the anchor date, its dependencies and the assignees for the roles the template states) and reports the project's work items back for the project manager agent. Each work item is released by a person on the application's publish card before it is created.",
+  "description": "The Plane agent: sets up a project in the configured Plane project from a Cinatra project template (one work item per task, with its start and due dates counted from the anchor date, its dependencies and the assignees for the roles the template states) and reports the project's work items back for the project manager agent. Each work item is released by a person on the application's publish card, and the released text is sent without a model.",
   "metadata": {
     "cinatra": {
       "type": "flow",
@@ -80,9 +80,6 @@
       "$component_ref": "create_item"
     },
     {
-      "$component_ref": "created_branch"
-    },
-    {
       "$component_ref": "report"
     },
     {
@@ -144,35 +141,13 @@
     },
     {
       "component_type": "ControlFlowEdge",
-      "name": "create_item_to_created_branch",
+      "name": "create_item_to_plan_next",
       "from_node": {
         "$component_ref": "create_item"
       },
       "to_node": {
-        "$component_ref": "created_branch"
-      }
-    },
-    {
-      "component_type": "ControlFlowEdge",
-      "name": "created_branch_to_plan_next_again",
-      "from_node": {
-        "$component_ref": "created_branch"
-      },
-      "to_node": {
         "$component_ref": "plan_next"
-      },
-      "from_branch": "again"
-    },
-    {
-      "component_type": "ControlFlowEdge",
-      "name": "created_branch_to_report_default",
-      "from_node": {
-        "$component_ref": "created_branch"
-      },
-      "to_node": {
-        "$component_ref": "report"
-      },
-      "from_branch": "default"
+      }
     },
     {
       "component_type": "ControlFlowEdge",
@@ -284,99 +259,27 @@
     },
     {
       "component_type": "DataFlowEdge",
-      "name": "plan_next_natural_key_to_create_item_natural_key",
+      "name": "plan_next_item_json_to_create_item_item_json",
       "source_node": {
         "$component_ref": "plan_next"
       },
-      "source_output": "natural_key",
+      "source_output": "item_json",
       "destination_node": {
         "$component_ref": "create_item"
       },
-      "destination_input": "natural_key"
+      "destination_input": "item_json"
     },
     {
       "component_type": "DataFlowEdge",
-      "name": "plan_next_title_to_create_item_title",
+      "name": "start_cinatra_run_id_to_create_item_cinatra_run_id",
       "source_node": {
-        "$component_ref": "plan_next"
+        "$component_ref": "start"
       },
-      "source_output": "title",
+      "source_output": "cinatra_run_id",
       "destination_node": {
         "$component_ref": "create_item"
       },
-      "destination_input": "title"
-    },
-    {
-      "component_type": "DataFlowEdge",
-      "name": "plan_next_body_to_create_item_body",
-      "source_node": {
-        "$component_ref": "plan_next"
-      },
-      "source_output": "body",
-      "destination_node": {
-        "$component_ref": "create_item"
-      },
-      "destination_input": "body"
-    },
-    {
-      "component_type": "DataFlowEdge",
-      "name": "plan_next_start_date_to_create_item_start_date",
-      "source_node": {
-        "$component_ref": "plan_next"
-      },
-      "source_output": "start_date",
-      "destination_node": {
-        "$component_ref": "create_item"
-      },
-      "destination_input": "start_date"
-    },
-    {
-      "component_type": "DataFlowEdge",
-      "name": "plan_next_due_date_to_create_item_due_date",
-      "source_node": {
-        "$component_ref": "plan_next"
-      },
-      "source_output": "due_date",
-      "destination_node": {
-        "$component_ref": "create_item"
-      },
-      "destination_input": "due_date"
-    },
-    {
-      "component_type": "DataFlowEdge",
-      "name": "plan_next_assignee_ids_to_create_item_assignee_ids",
-      "source_node": {
-        "$component_ref": "plan_next"
-      },
-      "source_output": "assignee_ids",
-      "destination_node": {
-        "$component_ref": "create_item"
-      },
-      "destination_input": "assignee_ids"
-    },
-    {
-      "component_type": "DataFlowEdge",
-      "name": "plan_next_depends_on_to_create_item_depends_on",
-      "source_node": {
-        "$component_ref": "plan_next"
-      },
-      "source_output": "depends_on",
-      "destination_node": {
-        "$component_ref": "create_item"
-      },
-      "destination_input": "depends_on"
-    },
-    {
-      "component_type": "DataFlowEdge",
-      "name": "create_item_created_to_created_branch_created",
-      "source_node": {
-        "$component_ref": "create_item"
-      },
-      "source_output": "created",
-      "destination_node": {
-        "$component_ref": "created_branch"
-      },
-      "destination_input": "created"
+      "destination_input": "cinatra_run_id"
     },
     {
       "component_type": "DataFlowEdge",
@@ -404,33 +307,9 @@
     },
     {
       "component_type": "DataFlowEdge",
-      "name": "create_item_created_to_report_status",
-      "source_node": {
-        "$component_ref": "create_item"
-      },
-      "source_output": "created",
-      "destination_node": {
-        "$component_ref": "report"
-      },
-      "destination_input": "status"
-    },
-    {
-      "component_type": "DataFlowEdge",
       "name": "plan_next_note_to_report_note",
       "source_node": {
         "$component_ref": "plan_next"
-      },
-      "source_output": "note",
-      "destination_node": {
-        "$component_ref": "report"
-      },
-      "destination_input": "note"
-    },
-    {
-      "component_type": "DataFlowEdge",
-      "name": "create_item_note_to_report_note",
-      "source_node": {
-        "$component_ref": "create_item"
       },
       "source_output": "note",
       "destination_node": {
@@ -569,8 +448,8 @@
           "riskClass": "read_only",
           "requiresApproval": false,
           "publishes": false,
-          "packageName": "@cinatra-ai/plane-agent",
-          "description": "Reads the text of the project template item through the host's content read (artifact_content_read), bound to the project template type and admitted by this package's declared @cinatra-ai/project-template-artifacts edge. It writes nothing. A failure of the read stops the run with the read's own error, before anything is written to Plane."
+          "description": "Reads the text of the project template item through the host's content read (artifact_content_read), bound to the project template type and admitted by this package's declared @cinatra-ai/project-template-artifacts edge. It writes nothing. A failure of the read stops the run with the read's own error, before anything is written to Plane.",
+          "packageName": "@cinatra-ai/plane-agent"
         }
       }
     },
@@ -582,7 +461,7 @@
       "http_method": "POST",
       "data": {
         "agent_id": "plane-agent",
-        "system": "You are the Plane agent's set-up step. A project is set up in the configured Plane project from a Cinatra project template, one work item at a time. You decide the ONE next work item to create, or that the set-up is complete. You create nothing yourself: the step behind you creates exactly the item you describe, after a person releases it on the application's publish card. Return a single JSON object {next, natural_key, title, body, start_date, due_date, assignee_ids, depends_on, note}, nothing else.\n\n# Set up a project in Plane from a project template\n\n## What you are given\n\n- `template_text`: the text of the project template item. The template is a JSON document in the `cinatra.ai/project-template@1` form: `formatVersion`, `id`, `name`, `anchor` ({id, label}) and `tasks`, a list in which each task has `id`, `title`, and optionally `body`, `dependsOn` (the ids of the tasks it waits for), `schedule` ({startOffsetDays, dueOffsetDays}: whole days counted from the anchor date, negative before it), `worker` ({role, packageName, versionConstraint}: the agent that does the task's work), `approval` ({id, assigneeRole}: a person approves the task) and `acceptance` (a list of {id, description}).\n- `truncated`: whether the read of the template was cut short.\n- `project_ref`: the project's reference.\n- `anchor_date`: the date of the template's anchor, YYYY-MM-DD.\n- `assignees`: optional; one line per role, `role=<Plane member ID>`.\n\n## Step 1: check\n\nReturn the stop envelope, with a `note` that names the reason, when:\n\n- `truncated` is true;\n- `template_text` is not a JSON object whose `formatVersion` is exactly `cinatra.ai/project-template@1` and whose `tasks` list is not empty;\n- a task id or a `dependsOn` entry is not made of letters, digits and `.` `_` `-`, two tasks share an id, or a `dependsOn` entry names no task of the template;\n- `anchor_date` is not a calendar date in the form YYYY-MM-DD;\n- `project_ref` is empty or holds a character other than letters, digits and `.` `_` `:` `-`;\n- a non-empty line of `assignees` is not of the form `role=<member ID>`.\n\n## Step 2: read what exists\n\nCall `plane_work_items_list` exactly once, with no arguments. It answers the work items Cinatra manages in the configured Plane project, each with its `naturalKey`. When it answers an error, return the failed envelope with a `note` that names the error's code and message. A failed list call is never a stop: stop is only for a template or input the check in step 1 refuses.\n\n## Step 3: pick the next task\n\nThe natural key of a task is `<project_ref>/<task id>`. Walk the tasks in the template's order. The next task is the first task whose natural key is not in the list and whose every `dependsOn` task has its natural key in the list.\n\n- Every task's natural key is in the list: return the done envelope.\n- No task is next although a key is missing: return the stop envelope, `note` \"the template's dependencies form a cycle\".\n\n## Step 4: describe the next task's work item\n\n- `natural_key`: `<project_ref>/<task id>`.\n- `title`: the task's `title`, unchanged.\n- `body`: the task's `body` unchanged (empty when it has none), then, each as its own paragraph after a blank line and only when the template states it: `Done by the agent <worker.packageName> (role <worker.role>).`; `Approval <approval.id>: a person (<approval.assigneeRole>) approves this task. A rejection sends the work back for revision.` (leave out the part in parentheses when there is no `assigneeRole`); `Accepted when: <acceptance description>` once per acceptance entry. Add nothing else.\n- `start_date`: `anchor_date` plus `schedule.startOffsetDays` calendar days, YYYY-MM-DD; empty when the task has no start offset.\n- `due_date`: `anchor_date` plus `schedule.dueOffsetDays` calendar days, YYYY-MM-DD; empty when the task has no due offset.\n- `assignee_ids`: the member IDs of the `assignees` lines whose role equals the task's `approval.assigneeRole` or its `worker.role`, joined with commas; empty when none matches. Never invent a member ID.\n- `depends_on`: the natural keys of the task's `dependsOn` tasks, in the template's order, joined with commas; empty when it has none.\n- `next`: `create`. `note`: one line naming the task.\n\n## What you return\n\nThe create envelope:\n\n```json\n{\"next\": \"create\", \"natural_key\": \"<key>\", \"title\": \"<title>\", \"body\": \"<body>\", \"start_date\": \"<YYYY-MM-DD or empty>\", \"due_date\": \"<YYYY-MM-DD or empty>\", \"assignee_ids\": \"<ids or empty>\", \"depends_on\": \"<keys or empty>\", \"note\": \"<one line>\"}\n```\n\nThe done envelope (every other field the empty string):\n\n```json\n{\"next\": \"done\", \"natural_key\": \"\", \"title\": \"\", \"body\": \"\", \"start_date\": \"\", \"due_date\": \"\", \"assignee_ids\": \"\", \"depends_on\": \"\", \"note\": \"every task of the template has its work item\"}\n```\n\nThe stop envelope (every other field the empty string):\n\n```json\n{\"next\": \"stop\", \"natural_key\": \"\", \"title\": \"\", \"body\": \"\", \"start_date\": \"\", \"due_date\": \"\", \"assignee_ids\": \"\", \"depends_on\": \"\", \"note\": \"<the reason>\"}\n```\n\nThe failed envelope (every other field the empty string):\n\n```json\n{\"next\": \"failed\", \"natural_key\": \"\", \"title\": \"\", \"body\": \"\", \"start_date\": \"\", \"due_date\": \"\", \"assignee_ids\": \"\", \"depends_on\": \"\", \"note\": \"<the error's code and message>\"}\n```\n",
+        "system": "You are the Plane agent's set-up step. A project is set up in the configured Plane project from a Cinatra project template, one work item at a time. You decide the ONE next work item to create, or that the set-up is complete. You create nothing yourself: the step behind you sends your `item_json`, unchanged and without a model, to the Plane connector's create tool, after a person released exactly that text on the application's publish card. Return a single JSON object {next, item_json, note}, nothing else.\n\n# Set up a project in Plane from a project template\n\n## What you are given\n\n- `template_text`: the text of the project template item. The template is a JSON document in the `cinatra.ai/project-template@1` form: `formatVersion`, `id`, `name`, `anchor` ({id, label}) and `tasks`, a list in which each task has `id`, `title`, and optionally `body`, `dependsOn` (the ids of the tasks it waits for), `schedule` ({startOffsetDays, dueOffsetDays}: whole days counted from the anchor date, negative before it), `worker` ({role, packageName, versionConstraint}: the agent that does the task's work), `approval` ({id, assigneeRole}: a person approves the task) and `acceptance` (a list of {id, description}).\n- `truncated`: whether the read of the template was cut short.\n- `project_ref`: the project's reference.\n- `anchor_date`: the date of the template's anchor, YYYY-MM-DD.\n- `assignees`: optional; one line per role, `role=<Plane member ID>`.\n\n## Step 1: check\n\nReturn the stop envelope, with a `note` that names the reason, when:\n\n- `truncated` is true;\n- `template_text` is not a JSON object whose `formatVersion` is exactly `cinatra.ai/project-template@1` and whose `tasks` list is not empty;\n- a task id or a `dependsOn` entry is not made of letters, digits and `.` `_` `-`, two tasks share an id, or a `dependsOn` entry names no task of the template;\n- `anchor_date` is not a calendar date in the form YYYY-MM-DD;\n- `project_ref` is empty or holds a character other than letters, digits and `.` `_` `:` `-`;\n- a non-empty line of `assignees` is not of the form `role=<member ID>`.\n\n## Step 2: read what exists\n\nCall `plane_work_items_list` exactly once, with no arguments. It answers the work items Cinatra manages in the configured Plane project, each with its `naturalKey`. When it answers an error, return the failed envelope with a `note` that names the error's code and message. A failed list call is never a stop: stop is only for a template or input the check in step 1 refuses.\n\n## Step 3: pick the next task\n\nThe natural key of a task is `<project_ref>/<task id>`. Walk the tasks in the template's order. The next task is the first task whose natural key is not in the list and whose every `dependsOn` task has its natural key in the list.\n\n- Every task's natural key is in the list: return the done envelope.\n- No task is next although a key is missing: return the stop envelope, `note` \"the template's dependencies form a cycle\".\n\n## Step 4: write the next task's work item as `item_json`\n\n`item_json` is the text of ONE JSON object: the exact arguments of the create call. It has these members, and a member whose value would be empty is left out (never an empty string or an empty list):\n\n- `naturalKey`: `<project_ref>/<task id>`.\n- `title`: the task's `title`, unchanged.\n- `body`: the task's `body` unchanged (empty when it has none), then, each as its own paragraph after a blank line and only when the template states it: `Done by the agent <worker.packageName> (role <worker.role>).`; `Approval <approval.id>: a person (<approval.assigneeRole>) approves this task. A rejection sends the work back for revision.` (leave out the part in parentheses when there is no `assigneeRole`); `Accepted when: <acceptance description>` once per acceptance entry. Add nothing else.\n- `startDate`: `anchor_date` plus `schedule.startOffsetDays` calendar days, YYYY-MM-DD; left out when the task has no start offset.\n- `dueDate`: `anchor_date` plus `schedule.dueOffsetDays` calendar days, YYYY-MM-DD; left out when the task has no due offset.\n- `assigneeIds`: a list of the member IDs of the `assignees` lines whose role equals the task's `approval.assigneeRole` or its `worker.role`; left out when none matches. Never invent a member ID.\n- `dependsOn`: a list of the natural keys of the task's `dependsOn` tasks, in the template's order; left out when it has none.\n\nNo other member. `next` is `create`; `note` is one line naming the task.\n\n## What you return\n\nThe create envelope:\n\n```json\n{\"next\": \"create\", \"item_json\": \"<the JSON object as text>\", \"note\": \"<one line>\"}\n```\n\nThe done envelope:\n\n```json\n{\"next\": \"done\", \"item_json\": \"\", \"note\": \"every task of the template has its work item\"}\n```\n\nThe stop envelope:\n\n```json\n{\"next\": \"stop\", \"item_json\": \"\", \"note\": \"<the reason>\"}\n```\n\nThe failed envelope:\n\n```json\n{\"next\": \"failed\", \"item_json\": \"\", \"note\": \"<the error's code and message>\"}\n```\n",
         "user": "{# pyagentspec-input-hint: {{ template_text }} {{ truncated }} {{ project_ref }} {{ anchor_date }} {{ assignees }} #}Pick the next work item of this project to create in Plane, or report that the set-up is complete.\n\nInputs:\n- template_text: {{ template_text }}\n- truncated: {{ truncated }}\n- project_ref: {{ project_ref }}\n- anchor_date: {{ anchor_date }}\n- assignees: {{ assignees }}",
         "cinatra_llm": {
           "preferredProvider": "anthropic",
@@ -617,31 +496,7 @@
           "type": "string"
         },
         {
-          "title": "natural_key",
-          "type": "string"
-        },
-        {
-          "title": "title",
-          "type": "string"
-        },
-        {
-          "title": "body",
-          "type": "string"
-        },
-        {
-          "title": "start_date",
-          "type": "string"
-        },
-        {
-          "title": "due_date",
-          "type": "string"
-        },
-        {
-          "title": "assignee_ids",
-          "type": "string"
-        },
-        {
-          "title": "depends_on",
+          "title": "item_json",
           "type": "string"
         },
         {
@@ -657,7 +512,7 @@
           "tools": [
             "plane_work_items_list"
           ],
-          "description": "A model step that reads the Plane project's managed items (plane_work_items_list, a read) and picks the one next task of the template whose work item does not exist yet, with its dates counted from the anchor date, its dependencies as natural keys and its assignees from the roles the template states. It writes nothing. The run comes back here after each created item, so the items already in Plane decide what is next and a repeated set-up creates nothing twice.",
+          "description": "A model step that reads the Plane project's managed items (plane_work_items_list, a read) and picks the one next task of the template whose work item does not exist yet. It writes that item's create arguments as one JSON text (item_json): its natural key, title, body, start and due dates counted from the anchor date, dependencies as natural keys and assignees for the roles the template states. It writes nothing. The run comes back here after each create, so the items already in Plane decide what is next and a repeated set-up creates nothing twice.",
           "packageName": "@cinatra-ai/plane-agent"
         }
       }
@@ -690,57 +545,27 @@
       "component_type": "ApiNode",
       "id": "create_item",
       "name": "Create the work item in Plane",
-      "url": "{{CINATRA_BASE_URL}}/api/llm-bridge",
+      "url": "{{CINATRA_BASE_URL}}/api/agents/passthrough",
       "http_method": "POST",
       "data": {
-        "agent_id": "plane-agent",
-        "system": "You are the Plane agent's create step. You create exactly ONE work item in the configured Plane project. The application asked the person before this step ran: it held the run on its own publish card, which showed every value below, and you run only after the person chose Publish there. Ask nothing and never wait for a person. Return a single JSON object {created, note}, nothing else.\n\n# Create one work item\n\nCall `plane_work_item_create` exactly once, with these arguments and no others:\n\n- `naturalKey`: `natural_key`, unchanged.\n- `title`: `title`, unchanged.\n- `body`: `body`, unchanged; leave the argument out when `body` is empty.\n- `startDate`: `start_date`; leave it out when empty.\n- `dueDate`: `due_date`; leave it out when empty.\n- `assigneeIds`: the list of the comma-separated values of `assignee_ids`, each trimmed; leave it out when empty.\n- `dependsOn`: the list of the comma-separated values of `depends_on`, each trimmed; leave it out when empty.\n\nChange no value, add no argument, and never call the tool a second time, not even after an error.\n\n## What you return\n\n- The tool answered `created: true`: `{\"created\": \"created\", \"note\": \"created <natural_key>\"}`.\n- The tool answered `created: false` (an item with this key already exists; it was left unchanged): `{\"created\": \"exists\", \"note\": \"<natural_key> already exists\"}`.\n- The tool answered an error, or `natural_key` or `title` is empty so you did not call it: `{\"created\": \"failed\", \"note\": \"<the error's code and message, or the reason>\"}`.\n",
-        "user": "{# pyagentspec-input-hint: {{ natural_key }} {{ title }} {{ body }} {{ start_date }} {{ due_date }} {{ assignee_ids }} {{ depends_on }} #}Create this work item in the configured Plane project.\n\nInputs:\n- natural_key: {{ natural_key }}\n- title: {{ title }}\n- body: {{ body }}\n- start_date: {{ start_date }}\n- due_date: {{ due_date }}\n- assignee_ids: {{ assignee_ids }}\n- depends_on: {{ depends_on }}",
-        "cinatra_llm": {
-          "preferredProvider": "anthropic",
-          "preferredModel": "claude-sonnet-4-6"
-        }
+        "tool": "plane_work_item_create",
+        "input": {
+          "itemJson": "{{ item_json }}"
+        },
+        "agent_run_id": "{{ cinatra_run_id }}"
       },
       "inputs": [
         {
-          "title": "natural_key",
+          "title": "item_json",
           "type": "string"
         },
         {
-          "title": "title",
-          "type": "string"
-        },
-        {
-          "title": "body",
-          "type": "string"
-        },
-        {
-          "title": "start_date",
-          "type": "string"
-        },
-        {
-          "title": "due_date",
-          "type": "string"
-        },
-        {
-          "title": "assignee_ids",
-          "type": "string"
-        },
-        {
-          "title": "depends_on",
-          "type": "string"
+          "title": "cinatra_run_id",
+          "type": "string",
+          "default": ""
         }
       ],
-      "outputs": [
-        {
-          "title": "created",
-          "type": "string"
-        },
-        {
-          "title": "note",
-          "type": "string"
-        }
-      ],
+      "outputs": [],
       "metadata": {
         "cinatra": {
           "riskClass": "write",
@@ -748,65 +573,13 @@
           "publishes": true,
           "publishRows": [
             {
-              "label": "Work item key",
-              "input": "natural_key"
-            },
-            {
-              "label": "Title",
-              "input": "title"
-            },
-            {
-              "label": "Start date",
-              "input": "start_date"
-            },
-            {
-              "label": "Due date",
-              "input": "due_date"
-            },
-            {
-              "label": "Assignees",
-              "input": "assignee_ids"
-            },
-            {
-              "label": "Waits for",
-              "input": "depends_on"
-            },
-            {
-              "label": "Description",
-              "input": "body"
+              "label": "Work item",
+              "input": "item_json"
             }
           ],
-          "tools": [
-            "plane_work_item_create"
-          ],
-          "description": "Creates ONE work item in the configured Plane project (plane_work_item_create, which creates only and returns an existing item with the same key unchanged). The step declares publishes: true, so the application stops the run in front of it and asks the person on its own publish card, which shows every value the step sends; each work item is released by a person, and a decline ends the run before anything is written. The step is offered this one tool and no other.",
+          "description": "Creates ONE work item in the configured Plane project without a model: the step sends item_json, unchanged, as the itemJson argument of plane_work_item_create, which the Plane connector declares a publishing step tool (passthroughStep: \"publishing\"). The step declares publishes: true, so the application stops the run in front of it and shows item_json on its publish card; the host builds the call's arguments from the released value and refuses any other, so the person releases exactly what is sent, and a decline ends the run before anything is written. The tool creates only: an item with the same natural key is returned unchanged. The step reads no output; the set-up step behind it reads the project's items again.",
           "packageName": "@cinatra-ai/plane-agent"
         }
-      }
-    },
-    "created_branch": {
-      "component_type": "BranchingNode",
-      "id": "created_branch",
-      "name": "Go on with the next item, or report",
-      "metadata": {
-        "cinatra": {
-          "purpose": "loop-one-item-at-a-time"
-        }
-      },
-      "inputs": [
-        {
-          "title": "created",
-          "type": "string"
-        }
-      ],
-      "outputs": [],
-      "branches": [
-        "default",
-        "again"
-      ],
-      "mapping": {
-        "created": "again",
-        "exists": "again"
       }
     },
     "report": {
@@ -817,7 +590,7 @@
       "http_method": "POST",
       "data": {
         "agent_id": "plane-agent",
-        "system": "You are the Plane agent's report step. You report how the set-up ended and the project's work items as Plane holds them now, so that the project manager agent can run the project from them. You change nothing. Return a single JSON object {outcome, items, summary}, nothing else.\n\n# Report back\n\n## What you are given\n\n- `project_ref`: the project's reference.\n- `status`: the last result of the set-up: `done` (every task has its work item), `stop` (the set-up check refused the template or an input), or `failed` (a list or create call failed).\n- `note`: that step's one-line note; may be empty.\n\n## Step 1: read the project's items\n\nCall `plane_work_items_list` exactly once, with no arguments. Keep only the items whose `naturalKey` starts with `<project_ref>/`. When the tool answers an error, `items` is `[]`, the outcome is `failed` whatever `status` is, and the summary names the error's code and message.\n\n## Step 2: the outcome\n\n- `failed` when the list call of step 1 answered an error, whatever `status` is.\n- Otherwise `set_up` when `status` is `done`; `refused` when `status` is `stop`; `failed` for any other `status` (`failed` or empty), with the note in the summary.\n\n## What you return\n\n```json\n{\"outcome\": \"<set_up | refused | failed>\", \"items\": \"<a JSON array, as text, of the kept items: each {naturalKey, title, status, startDate, dueDate, assigneeIds, dependsOn} exactly as the tool answered them>\", \"summary\": \"<one line a person can read: how many work items the project has; for refused or failed, the note or the list error's code and message>\"}\n```\n",
+        "system": "You are the Plane agent's report step. You report how the set-up ended and the project's work items as Plane holds them now, so that the project manager agent can run the project from them. You change nothing. Return a single JSON object {outcome, items, summary}, nothing else.\n\n# Report back\n\n## What you are given\n\n- `project_ref`: the project's reference.\n- `status`: the set-up step's last answer: `done` (every task has its work item), `stop` (the set-up check refused the template or an input), or `failed` (a list call failed).\n- `note`: that step's one-line note; may be empty.\n\n## Step 1: read the project's items\n\nCall `plane_work_items_list` exactly once, with no arguments. Keep only the items whose `naturalKey` starts with `<project_ref>/`. When the tool answers an error, `items` is `[]`, the outcome is `failed` whatever `status` is, and the summary names the error's code and message.\n\n## Step 2: the outcome\n\n- `failed` when the list call of step 1 answered an error, whatever `status` is.\n- Otherwise `set_up` when `status` is `done`; `refused` when `status` is `stop`; `failed` for any other `status` (`failed` or empty), with the note in the summary.\n\n## What you return\n\n```json\n{\"outcome\": \"<set_up | refused | failed>\", \"items\": \"<a JSON array, as text, of the kept items: each {naturalKey, title, status, startDate, dueDate, assigneeIds, dependsOn} exactly as the tool answered them>\", \"summary\": \"<one line a person can read: how many work items the project has; for refused or failed, the note or the list error's code and message>\"}\n```\n",
         "user": "{# pyagentspec-input-hint: {{ project_ref }} {{ status }} {{ note }} #}Report how this set-up ended and the project's work items in Plane.\n\nInputs:\n- project_ref: {{ project_ref }}\n- status: {{ status }}\n- note: {{ note }}",
         "cinatra_llm": {
           "preferredProvider": "anthropic",
