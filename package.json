@@ -1,0 +1,51 @@
+{
+  "name": "@cinatra-ai/plane-agent",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "description": "The Plane agent: sets up a project in the connected Plane project from a Cinatra project template and reports the project's work items back. Each work item is released by a person before it is created.",
+  "type": "module",
+  "files": [
+    "cinatra"
+  ],
+  "cinatra": {
+    "apiVersion": "cinatra.ai/v1",
+    "kind": "agent",
+    "displayName": "Plane",
+    "dependencies": [
+      {
+        "packageName": "@cinatra-ai/plane-connector",
+        "edgeType": "runtime",
+        "versionConstraint": {
+          "kind": "semver-range",
+          "range": "^0.1.3"
+        },
+        "requirement": "required",
+        "kind": "connector"
+      },
+      {
+        "packageName": "@cinatra-ai/project-template-artifacts",
+        "edgeType": "runtime",
+        "versionConstraint": {
+          "kind": "semver-range",
+          "range": "^0.1.0"
+        },
+        "requirement": "required",
+        "kind": "artifact"
+      }
+    ],
+    "consumes": [
+      {
+        "primitive": "artifact_content_read",
+        "requirement": "required"
+      },
+      {
+        "primitive": "plane_work_items_list",
+        "requirement": "required"
+      },
+      {
+        "primitive": "plane_work_item_create",
+        "requirement": "required"
+      }
+    ]
+  }
+}
