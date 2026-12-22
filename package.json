@@ -5,7 +5,7 @@
   "description": "The Plane agent: sets up a project in the connected Plane project from a Cinatra project template and reports the project's work items back, adds a comment to a work item, and closes a work item. Every write is released by a person before it is sent.",
   "type": "module",
   "scripts": {
-    "test": "node -e \"for (const f of ['package.json', 'cinatra/oas.json']) JSON.parse(require('node:fs').readFileSync(f, 'utf8'))\" --"
+    "test": "sh -c \"node --test\""
   },
   "files": [
     "cinatra"
