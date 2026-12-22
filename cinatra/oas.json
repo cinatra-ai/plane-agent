@@ -3,7 +3,7 @@
   "component_type": "Flow",
   "id": "plane-agent-flow",
   "name": "Plane",
-  "description": "The Plane agent: takes one request at a time from a person or from another agent (the project manager agent starts it through the agent run tool). Set up: sets up a project in the configured Plane project from a Cinatra project template (one work item per task, with its start and due dates counted from the anchor date, its dependencies and the assignees for the roles the template states) and reports the project's work items back. Comment: adds a plain-text comment to one work item of the project. Close: closes one work item of the project as done or cancelled. Every write is released by a person on the application's publish card first and is sent without a model, exactly as released.",
+  "description": "The Plane agent: takes one request at a time from a person or from another agent (the project manager agent starts it through the agent run tool). Set up: sets up a project in the configured Plane project from a Cinatra project template (one work item per task, with its start and due dates counted from the anchor date, its dependencies and the assignees for the roles the template states) and reports the project's work items back. Read: reports the project's work items as Plane holds them now, and writes nothing. Comment: adds a plain-text comment to one work item of the project. Close: closes one work item of the project as done or cancelled. Every write is released by a person on the application's publish card first and is sent without a model, exactly as released.",
   "metadata": {
     "cinatra": {
       "type": "flow",
@@ -22,12 +22,13 @@
       "json_schema": {
         "enum": [
           "set_up",
+          "read",
           "comment",
           "close"
         ]
       },
       "default": "set_up",
-      "description": "What to do: set_up (set the project up from a project template), comment (add a comment to one work item) or close (close one work item)."
+      "description": "What to do: set_up (set the project up from a project template), read (report the project's work items as Plane holds them now; it writes nothing), comment (add a comment to one work item) or close (close one work item)."
     },
     {
       "title": "template_artifact_id",
@@ -125,6 +126,18 @@
       "$component_ref": "report"
     },
     {
+      "$component_ref": "read_check"
+    },
+    {
+      "$component_ref": "read_gate"
+    },
+    {
+      "$component_ref": "read_items"
+    },
+    {
+      "$component_ref": "read_refused"
+    },
+    {
       "$component_ref": "comment_check"
     },
     {
@@ -194,6 +207,69 @@
         "$component_ref": "read_template"
       },
       "from_branch": "set_up"
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "request_branch_read_to_read_check",
+      "from_node": {
+        "$component_ref": "request_branch"
+      },
+      "to_node": {
+        "$component_ref": "read_check"
+      },
+      "from_branch": "read"
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "read_check_to_read_gate",
+      "from_node": {
+        "$component_ref": "read_check"
+      },
+      "to_node": {
+        "$component_ref": "read_gate"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "read_gate_ok_to_read_items",
+      "from_node": {
+        "$component_ref": "read_gate"
+      },
+      "to_node": {
+        "$component_ref": "read_items"
+      },
+      "from_branch": "ok"
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "read_gate_default_to_read_refused",
+      "from_node": {
+        "$component_ref": "read_gate"
+      },
+      "to_node": {
+        "$component_ref": "read_refused"
+      },
+      "from_branch": "default"
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "read_items_to_end",
+      "from_node": {
+        "$component_ref": "read_items"
+      },
+      "to_node": {
+        "$component_ref": "end"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "read_refused_to_refuse_outcome",
+      "from_node": {
+        "$component_ref": "read_refused"
+      },
+      "to_node": {
+        "$component_ref": "refuse_outcome"
+      }
     },
     {
       "component_type": "ControlFlowEdge",
@@ -672,6 +748,102 @@
     },
     {
       "component_type": "DataFlowEdge",
+      "name": "start_project_ref_to_read_check_project_ref",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "project_ref",
+      "destination_node": {
+        "$component_ref": "read_check"
+      },
+      "destination_input": "project_ref"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "read_check_output_to_read_gate_check",
+      "source_node": {
+        "$component_ref": "read_check"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "read_gate"
+      },
+      "destination_input": "check"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "read_check_output_to_read_refused_reason",
+      "source_node": {
+        "$component_ref": "read_check"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "read_refused"
+      },
+      "destination_input": "reason"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_project_ref_to_read_items_project_ref",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "project_ref",
+      "destination_node": {
+        "$component_ref": "read_items"
+      },
+      "destination_input": "project_ref"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "read_items_outcome_to_end_outcome",
+      "source_node": {
+        "$component_ref": "read_items"
+      },
+      "source_output": "outcome",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "outcome"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "read_items_items_to_end_items",
+      "source_node": {
+        "$component_ref": "read_items"
+      },
+      "source_output": "items",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "items"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "read_items_summary_to_end_summary",
+      "source_node": {
+        "$component_ref": "read_items"
+      },
+      "source_output": "summary",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "summary"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "read_refused_output_to_end_summary",
+      "source_node": {
+        "$component_ref": "read_refused"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "summary"
+    },
+    {
+      "component_type": "DataFlowEdge",
       "name": "start_project_ref_to_comment_check_project_ref",
       "source_node": {
         "$component_ref": "start"
@@ -1113,12 +1285,13 @@
           "json_schema": {
             "enum": [
               "set_up",
+              "read",
               "comment",
               "close"
             ]
           },
           "default": "set_up",
-          "description": "What to do: set_up (set the project up from a project template), comment (add a comment to one work item) or close (close one work item)."
+          "description": "What to do: set_up (set the project up from a project template), read (report the project's work items as Plane holds them now; it writes nothing), comment (add a comment to one work item) or close (close one work item)."
         },
         {
           "title": "template_artifact_id",
@@ -1193,11 +1366,13 @@
       "branches": [
         "default",
         "set_up",
+        "read",
         "comment",
         "close"
       ],
       "mapping": {
         "set_up": "set_up",
+        "read": "read",
         "comment": "comment",
         "close": "close"
       }
@@ -1944,7 +2119,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ request }} #}the request {{ request | tojson }} is not one of set_up, comment or close; nothing was written to Plane",
+      "template": "{# pyagentspec-input-hint: {{ request }} #}the request {{ request | tojson }} is not one of set_up, read, comment or close; nothing was written to Plane",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -1994,6 +2169,140 @@
           "default": ""
         }
       ]
+    },
+    "read_check": {
+      "component_type": "PluginTemplateNode",
+      "id": "read_check",
+      "name": "Check the read request",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "project_ref",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{#- pyagentspec-input-hint: {{ project_ref }} -#}{%- set ref_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-\" -%}{%- set ns = namespace(ref_bad=(project_ref|length == 0)) -%}{%- for ch in project_ref %}{% if ch not in ref_chars %}{% set ns.ref_bad = true %}{% endif %}{% endfor -%}{%- if ns.ref_bad -%}the project reference {{ project_ref|tojson }} is empty or holds a character other than letters, digits and . _ : -; nothing was read from Plane{%- else -%}ok{%- endif -%}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "read_gate": {
+      "component_type": "BranchingNode",
+      "id": "read_gate",
+      "name": "Read the items, or refuse",
+      "metadata": {
+        "cinatra": {
+          "purpose": "read-only-after-the-reference-check"
+        }
+      },
+      "inputs": [
+        {
+          "title": "check",
+          "type": "string"
+        }
+      ],
+      "outputs": [],
+      "branches": [
+        "default",
+        "ok"
+      ],
+      "mapping": {
+        "ok": "ok"
+      }
+    },
+    "read_refused": {
+      "component_type": "PluginTemplateNode",
+      "id": "read_refused",
+      "name": "Name why the read is refused",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "reason",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{{ reason }}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "read_items": {
+      "component_type": "ApiNode",
+      "id": "read_items",
+      "name": "Read the project's work items",
+      "url": "{{CINATRA_BASE_URL}}/api/llm-bridge",
+      "http_method": "POST",
+      "data": {
+        "agent_id": "plane-agent",
+        "system": "You are the Plane agent's read step. You report the work items of one project as Plane holds them now, so that the project manager agent can follow the project. You change nothing. Return a single JSON object {outcome, items, summary}, nothing else.\n\n# Read the work items of a project\n\n## What you are given\n\n- `project_ref`: the project's reference.\n\n## Step 1: read the project's items\n\nCall `plane_work_items_list` exactly once, with no arguments. Keep only the items whose `naturalKey` starts with `<project_ref>/`. When the tool answers an error, `items` is `[]`, the outcome is `failed`, and the summary names the error's code and message.\n\n## What you return\n\n```json\n{\"outcome\": \"<read | failed>\", \"items\": \"<a JSON array, as text, of the kept items: each {naturalKey, title, status, startDate, dueDate, assigneeIds, dependsOn} exactly as the tool answered them>\", \"summary\": \"<one line a person can read: how many work items the project has; for failed, the error's code and message>\"}\n```\n",
+        "user": "Read the work items of this project in Plane.\n\nInputs:\n- project_ref: {{ project_ref }}",
+        "cinatra_llm": {
+          "preferredProvider": "anthropic",
+          "preferredModel": "claude-sonnet-4-6"
+        }
+      },
+      "inputs": [
+        {
+          "title": "project_ref",
+          "type": "string"
+        }
+      ],
+      "outputs": [
+        {
+          "title": "outcome",
+          "type": "string"
+        },
+        {
+          "title": "items",
+          "type": "string"
+        },
+        {
+          "title": "summary",
+          "type": "string"
+        }
+      ],
+      "metadata": {
+        "cinatra": {
+          "riskClass": "read_only",
+          "requiresApproval": false,
+          "publishes": false,
+          "tools": [
+            "plane_work_items_list"
+          ],
+          "description": "A model step that reads the Plane project's managed items (plane_work_items_list, a read) and answers the outcome (read or failed), the project's items with their keys, dates, assignees and dependencies, and a one-line summary. It is offered no other tool and writes nothing, so no card is shown. The project manager agent asks for it to follow a project; a set-up is never repeated for that.",
+          "packageName": "@cinatra-ai/plane-agent"
+        }
+      }
     }
   }
 }
