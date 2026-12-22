@@ -1,8 +1,8 @@
 # Plane
 
-The Plane agent works on a project in your connected Plane project, one request per run: it sets a project up from a Cinatra project template and reports the project's work items back, adds a comment to one work item, or closes one work item. The project manager agent runs the project from the set-up report and starts the Plane agent for each comment and each close.
+The Plane agent works on a project in your connected Plane project, one request per run: it sets a project up from a Cinatra project template and reports the project's work items back, reports the work items of a project as Plane holds them now, adds a comment to one work item, or closes one work item. The project manager agent sets the project up once, reads the work items each time it follows the project, and starts the Plane agent for each comment and each close.
 
-Every write is shown to a person first: the run stops on a publish card that shows exactly what goes to Plane, and nothing is written until the person chooses **Publish**. Declining a card ends the run.
+Every write is shown to a person first: the run stops on a publish card that shows exactly what goes to Plane, and nothing is written until the person chooses **Publish**. Declining a card ends the run. A read writes nothing and shows no card.
 
 Once a release of this package is published, install it from the Cinatra marketplace by searching for "Plane" and clicking **Add**. It needs the Plane connector, connected to the Plane project the work items go to, and the Cinatra project template item type.
 
@@ -19,6 +19,7 @@ Once a release of this package is published, install it from the Cinatra marketp
 - Set up a project again without creating a work item twice: each item is keyed `<project reference>/<task ID>`, and an existing item is left unchanged
 - Continue an interrupted set-up: the work items already in Plane decide which task comes next
 - Report the outcome of a set-up (`set_up`, `refused` or `failed`), the project's work items with their keys, dates, assignees and dependencies, and a one-line summary
+- Read a project: with the request `read` and the project reference, report the work items of that project as Plane holds them now (outcome `read`, `refused` or `failed`), without creating or changing anything and without a publish card
 - Add a plain-text comment, exactly as released, to the work item with the key you name (`item_key`); the outcome is `commented`, `refused` or `failed`
 - Close the work item with the key you name as `done` or `cancelled`; only its status changes, and the outcome is `closed`, `refused` or `failed`
 - Refuse a comment or a close whose work item key is not of the named project, before any write
