@@ -3,7 +3,7 @@
   "component_type": "Flow",
   "id": "plane-agent-flow",
   "name": "Plane",
-  "description": "The Plane agent: sets up a project in the configured Plane project from a Cinatra project template (one work item per task, with its start and due dates counted from the anchor date, its dependencies and the assignees for the roles the template states) and reports the project's work items back for the project manager agent. Each work item is released by a person on the application's publish card, and the released text is sent without a model.",
+  "description": "The Plane agent: takes one request at a time from a person or from another agent (the project manager agent starts it through the agent run tool). Set up: sets up a project in the configured Plane project from a Cinatra project template (one work item per task, with its start and due dates counted from the anchor date, its dependencies and the assignees for the roles the template states) and reports the project's work items back. Comment: adds a plain-text comment to one work item of the project. Close: closes one work item of the project as done or cancelled. Every write is released by a person on the application's publish card first.",
   "metadata": {
     "cinatra": {
       "type": "flow",
@@ -17,14 +17,29 @@
   },
   "inputs": [
     {
+      "title": "request",
+      "type": "string",
+      "json_schema": {
+        "enum": [
+          "set_up",
+          "comment",
+          "close"
+        ]
+      },
+      "default": "set_up",
+      "description": "What to do: set_up (set the project up from a project template), comment (add a comment to one work item) or close (close one work item)."
+    },
+    {
       "title": "template_artifact_id",
       "type": "string",
-      "description": "The Cinatra project template item to set the project up from."
+      "default": "",
+      "description": "Set up only: the Cinatra project template item to set the project up from."
     },
     {
       "title": "anchor_date",
       "type": "string",
-      "description": "The date of the template's anchor (for example the target release date), in YYYY-MM-DD format. Every start and due date is counted from it."
+      "default": "",
+      "description": "Set up only: the date of the template's anchor (for example the target release date), in YYYY-MM-DD format. Every start and due date is counted from it."
     },
     {
       "title": "project_ref",
@@ -34,8 +49,32 @@
     {
       "title": "assignees",
       "type": "string",
-      "description": "Optional: who in Plane takes the template's roles, one role per line as role=Plane member ID (for example organization=<member id>). Leave blank to set the project up without assignees.",
-      "default": ""
+      "default": "",
+      "description": "Set up only, optional: who in Plane takes the template's roles, one role per line as role=Plane member ID (for example organization=<member id>). Leave blank to set the project up without assignees."
+    },
+    {
+      "title": "item_key",
+      "type": "string",
+      "default": "",
+      "description": "Comment and close only: the natural key of the work item, as the set-up report gives it (<project_ref>/<task id>)."
+    },
+    {
+      "title": "comment",
+      "type": "string",
+      "default": "",
+      "description": "Comment only: the plain text of the comment."
+    },
+    {
+      "title": "close_as",
+      "type": "string",
+      "json_schema": {
+        "enum": [
+          "done",
+          "cancelled"
+        ]
+      },
+      "default": "done",
+      "description": "Close only: close the work item as done (the default) or cancelled."
     },
     {
       "title": "cinatra_run_id",
@@ -68,6 +107,9 @@
       "$component_ref": "start"
     },
     {
+      "$component_ref": "request_branch"
+    },
+    {
       "$component_ref": "read_template"
     },
     {
@@ -83,19 +125,75 @@
       "$component_ref": "report"
     },
     {
+      "$component_ref": "comment_item"
+    },
+    {
+      "$component_ref": "close_item"
+    },
+    {
+      "$component_ref": "refuse_outcome"
+    },
+    {
+      "$component_ref": "refuse_summary"
+    },
+    {
       "$component_ref": "end"
     }
   ],
   "control_flow_connections": [
     {
       "component_type": "ControlFlowEdge",
-      "name": "start_to_read_template",
+      "name": "start_to_request_branch",
       "from_node": {
         "$component_ref": "start"
       },
       "to_node": {
-        "$component_ref": "read_template"
+        "$component_ref": "request_branch"
       }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "request_branch_set_up_to_read_template",
+      "from_node": {
+        "$component_ref": "request_branch"
+      },
+      "to_node": {
+        "$component_ref": "read_template"
+      },
+      "from_branch": "set_up"
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "request_branch_comment_to_comment_item",
+      "from_node": {
+        "$component_ref": "request_branch"
+      },
+      "to_node": {
+        "$component_ref": "comment_item"
+      },
+      "from_branch": "comment"
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "request_branch_close_to_close_item",
+      "from_node": {
+        "$component_ref": "request_branch"
+      },
+      "to_node": {
+        "$component_ref": "close_item"
+      },
+      "from_branch": "close"
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "request_branch_default_to_refuse_outcome",
+      "from_node": {
+        "$component_ref": "request_branch"
+      },
+      "to_node": {
+        "$component_ref": "refuse_outcome"
+      },
+      "from_branch": "default"
     },
     {
       "component_type": "ControlFlowEdge",
@@ -158,9 +256,61 @@
       "to_node": {
         "$component_ref": "end"
       }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "comment_item_to_end",
+      "from_node": {
+        "$component_ref": "comment_item"
+      },
+      "to_node": {
+        "$component_ref": "end"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "close_item_to_end",
+      "from_node": {
+        "$component_ref": "close_item"
+      },
+      "to_node": {
+        "$component_ref": "end"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "refuse_outcome_to_refuse_summary",
+      "from_node": {
+        "$component_ref": "refuse_outcome"
+      },
+      "to_node": {
+        "$component_ref": "refuse_summary"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "refuse_summary_to_end",
+      "from_node": {
+        "$component_ref": "refuse_summary"
+      },
+      "to_node": {
+        "$component_ref": "end"
+      }
     }
   ],
   "data_flow_connections": [
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_request_to_request_branch_request",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "request",
+      "destination_node": {
+        "$component_ref": "request_branch"
+      },
+      "destination_input": "request"
+    },
     {
       "component_type": "DataFlowEdge",
       "name": "start_template_artifact_id_to_read_template_template_artifact_id",
@@ -352,6 +502,186 @@
         "$component_ref": "end"
       },
       "destination_input": "summary"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_project_ref_to_comment_item_project_ref",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "project_ref",
+      "destination_node": {
+        "$component_ref": "comment_item"
+      },
+      "destination_input": "project_ref"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_item_key_to_comment_item_item_key",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "item_key",
+      "destination_node": {
+        "$component_ref": "comment_item"
+      },
+      "destination_input": "item_key"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_comment_to_comment_item_comment",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "comment",
+      "destination_node": {
+        "$component_ref": "comment_item"
+      },
+      "destination_input": "comment"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "comment_item_outcome_to_end_outcome",
+      "source_node": {
+        "$component_ref": "comment_item"
+      },
+      "source_output": "outcome",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "outcome"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "comment_item_items_to_end_items",
+      "source_node": {
+        "$component_ref": "comment_item"
+      },
+      "source_output": "items",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "items"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "comment_item_summary_to_end_summary",
+      "source_node": {
+        "$component_ref": "comment_item"
+      },
+      "source_output": "summary",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "summary"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_project_ref_to_close_item_project_ref",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "project_ref",
+      "destination_node": {
+        "$component_ref": "close_item"
+      },
+      "destination_input": "project_ref"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_item_key_to_close_item_item_key",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "item_key",
+      "destination_node": {
+        "$component_ref": "close_item"
+      },
+      "destination_input": "item_key"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_close_as_to_close_item_close_as",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "close_as",
+      "destination_node": {
+        "$component_ref": "close_item"
+      },
+      "destination_input": "close_as"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "close_item_outcome_to_end_outcome",
+      "source_node": {
+        "$component_ref": "close_item"
+      },
+      "source_output": "outcome",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "outcome"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "close_item_items_to_end_items",
+      "source_node": {
+        "$component_ref": "close_item"
+      },
+      "source_output": "items",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "items"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "close_item_summary_to_end_summary",
+      "source_node": {
+        "$component_ref": "close_item"
+      },
+      "source_output": "summary",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "summary"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_request_to_refuse_summary_request",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "request",
+      "destination_node": {
+        "$component_ref": "refuse_summary"
+      },
+      "destination_input": "request"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "refuse_outcome_output_to_end_outcome",
+      "source_node": {
+        "$component_ref": "refuse_outcome"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "outcome"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "refuse_summary_output_to_end_summary",
+      "source_node": {
+        "$component_ref": "refuse_summary"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "summary"
     }
   ],
   "$referenced_components": {
@@ -362,8 +692,6 @@
       "metadata": {
         "cinatra": {
           "required": [
-            "template_artifact_id",
-            "anchor_date",
             "project_ref"
           ],
           "hidden": [
@@ -373,14 +701,29 @@
       },
       "inputs": [
         {
+          "title": "request",
+          "type": "string",
+          "json_schema": {
+            "enum": [
+              "set_up",
+              "comment",
+              "close"
+            ]
+          },
+          "default": "set_up",
+          "description": "What to do: set_up (set the project up from a project template), comment (add a comment to one work item) or close (close one work item)."
+        },
+        {
           "title": "template_artifact_id",
           "type": "string",
-          "description": "The Cinatra project template item to set the project up from."
+          "default": "",
+          "description": "Set up only: the Cinatra project template item to set the project up from."
         },
         {
           "title": "anchor_date",
           "type": "string",
-          "description": "The date of the template's anchor (for example the target release date), in YYYY-MM-DD format. Every start and due date is counted from it."
+          "default": "",
+          "description": "Set up only: the date of the template's anchor (for example the target release date), in YYYY-MM-DD format. Every start and due date is counted from it."
         },
         {
           "title": "project_ref",
@@ -390,8 +733,32 @@
         {
           "title": "assignees",
           "type": "string",
-          "description": "Optional: who in Plane takes the template's roles, one role per line as role=Plane member ID (for example organization=<member id>). Leave blank to set the project up without assignees.",
-          "default": ""
+          "default": "",
+          "description": "Set up only, optional: who in Plane takes the template's roles, one role per line as role=Plane member ID (for example organization=<member id>). Leave blank to set the project up without assignees."
+        },
+        {
+          "title": "item_key",
+          "type": "string",
+          "default": "",
+          "description": "Comment and close only: the natural key of the work item, as the set-up report gives it (<project_ref>/<task id>)."
+        },
+        {
+          "title": "comment",
+          "type": "string",
+          "default": "",
+          "description": "Comment only: the plain text of the comment."
+        },
+        {
+          "title": "close_as",
+          "type": "string",
+          "json_schema": {
+            "enum": [
+              "done",
+              "cancelled"
+            ]
+          },
+          "default": "done",
+          "description": "Close only: close the work item as done (the default) or cancelled."
         },
         {
           "title": "cinatra_run_id",
@@ -399,6 +766,34 @@
           "default": ""
         }
       ]
+    },
+    "request_branch": {
+      "component_type": "BranchingNode",
+      "id": "request_branch",
+      "name": "Take the road for the request",
+      "metadata": {
+        "cinatra": {
+          "purpose": "one-request-per-run"
+        }
+      },
+      "inputs": [
+        {
+          "title": "request",
+          "type": "string"
+        }
+      ],
+      "outputs": [],
+      "branches": [
+        "default",
+        "set_up",
+        "comment",
+        "close"
+      ],
+      "mapping": {
+        "set_up": "set_up",
+        "comment": "comment",
+        "close": "close"
+      }
     },
     "read_template": {
       "component_type": "ApiNode",
@@ -639,6 +1034,198 @@
           "packageName": "@cinatra-ai/plane-agent"
         }
       }
+    },
+    "comment_item": {
+      "component_type": "ApiNode",
+      "id": "comment_item",
+      "name": "Add a comment to the work item in Plane",
+      "url": "{{CINATRA_BASE_URL}}/api/llm-bridge",
+      "http_method": "POST",
+      "data": {
+        "agent_id": "plane-agent",
+        "system": "You are the Plane agent's comment step. You add ONE plain-text comment to ONE work item of a project in the configured Plane project. A person already released exactly this work item and this text on the application's publish card before you run. Return a single JSON object {outcome, items, summary}, nothing else.\n\n# Add a comment to a work item in Plane\n\n## What you are given\n\n- `project_ref`: the project's reference.\n- `item_key`: the natural key of the work item, `<project_ref>/<task id>`, as the set-up report gives it.\n- `comment`: the plain text of the comment.\n\n## Step 1: check\n\nReturn the refused envelope, with a `summary` that names the reason, and call no tool, when:\n\n- `project_ref` is empty or holds a character other than letters, digits and `.` `_` `:` `-`;\n- `item_key` does not start with `<project_ref>/`, or nothing follows that prefix, or it holds a character other than letters, digits and `.` `_` `:` `/` `-`;\n- `comment` is empty or white space only.\n\n## Step 2: add the comment\n\nCall `plane_work_item_comment_add` exactly once, with exactly these arguments:\n\n```\nplane_work_item_comment_add({ naturalKey: <item_key>, body: <comment> })\n```\n\n`body` is `comment` exactly as given: you add nothing to it, remove nothing from it and do not reword it. Call no other tool, and never call this one a second time, also not after an error.\n\n## Step 3: the outcome\n\n- `commented` when the call answered the comment.\n- `failed` when the call answered an error: the `summary` names the error's code and message. An unknown work item (`not_found`) is failed too.\n\n`items` is always `[]`: a comment changes none of the work item's fields.\n\n## What you return\n\nThe commented envelope:\n\n```json\n{\"outcome\": \"commented\", \"items\": \"[]\", \"summary\": \"<one line a person can read: the comment was added to item_key>\"}\n```\n\nThe refused envelope:\n\n```json\n{\"outcome\": \"refused\", \"items\": \"[]\", \"summary\": \"<the reason>\"}\n```\n\nThe failed envelope:\n\n```json\n{\"outcome\": \"failed\", \"items\": \"[]\", \"summary\": \"<the error's code and message>\"}\n```\n",
+        "user": "{# pyagentspec-input-hint: {{ project_ref }} {{ item_key }} {{ comment }} #}Add this comment to this work item of the project in Plane.\n\nInputs:\n- project_ref: {{ project_ref }}\n- item_key: {{ item_key }}\n- comment: {{ comment }}",
+        "cinatra_llm": {
+          "preferredProvider": "anthropic",
+          "preferredModel": "claude-sonnet-4-6"
+        }
+      },
+      "inputs": [
+        {
+          "title": "project_ref",
+          "type": "string"
+        },
+        {
+          "title": "item_key",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "comment",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "outcome",
+          "type": "string"
+        },
+        {
+          "title": "items",
+          "type": "string"
+        },
+        {
+          "title": "summary",
+          "type": "string"
+        }
+      ],
+      "metadata": {
+        "cinatra": {
+          "riskClass": "write",
+          "requiresApproval": false,
+          "publishes": true,
+          "publishRows": [
+            {
+              "label": "Work item",
+              "input": "item_key"
+            },
+            {
+              "label": "Comment",
+              "input": "comment"
+            }
+          ],
+          "tools": [
+            "plane_work_item_comment_add"
+          ],
+          "description": "A model step offered one tool, the Plane connector's plane_work_item_comment_add, and no other. It is the publishing step of a comment request (publishes: true): the run stops in front of it on the application's publish card, which shows the work item's key and the comment text, and a decline ends the run before anything is written. The step checks the key against the project reference, then adds the released text to that one work item unchanged, once. It answers the outcome (commented, refused or failed) and a one-line summary.",
+          "packageName": "@cinatra-ai/plane-agent"
+        }
+      }
+    },
+    "close_item": {
+      "component_type": "ApiNode",
+      "id": "close_item",
+      "name": "Close the work item in Plane",
+      "url": "{{CINATRA_BASE_URL}}/api/llm-bridge",
+      "http_method": "POST",
+      "data": {
+        "agent_id": "plane-agent",
+        "system": "You are the Plane agent's close step. You close ONE work item of a project in the configured Plane project, as done or as cancelled. A person already released exactly this work item and this closing state on the application's publish card before you run. Return a single JSON object {outcome, items, summary}, nothing else.\n\n# Close a work item in Plane\n\n## What you are given\n\n- `project_ref`: the project's reference.\n- `item_key`: the natural key of the work item, `<project_ref>/<task id>`, as the set-up report gives it.\n- `close_as`: `done` or `cancelled`.\n\n## Step 1: check\n\nReturn the refused envelope, with a `summary` that names the reason, and call no tool, when:\n\n- `project_ref` is empty or holds a character other than letters, digits and `.` `_` `:` `-`;\n- `item_key` does not start with `<project_ref>/`, or nothing follows that prefix, or it holds a character other than letters, digits and `.` `_` `:` `/` `-`;\n- `close_as` is neither `done` nor `cancelled`.\n\n## Step 2: close the item\n\nCall `plane_work_item_close` exactly once, with exactly these arguments:\n\n```\nplane_work_item_close({ naturalKey: <item_key>, status: <close_as> })\n```\n\nThe tool changes only the item's status. Call no other tool, and never call this one a second time, also not after an error.\n\n## Step 3: the outcome\n\n- `closed` when the call answered the closed item: `items` is a JSON array, as text, of that one item {naturalKey, title, status, startDate, dueDate, assigneeIds, dependsOn} exactly as the tool answered it.\n- `failed` when the call answered an error: `items` is `[]` and the `summary` names the error's code and message. An unknown work item (`not_found`) is failed too.\n\n## What you return\n\nThe closed envelope:\n\n```json\n{\"outcome\": \"closed\", \"items\": \"<a JSON array, as text, of the closed item>\", \"summary\": \"<one line a person can read: item_key was closed as close_as>\"}\n```\n\nThe refused envelope:\n\n```json\n{\"outcome\": \"refused\", \"items\": \"[]\", \"summary\": \"<the reason>\"}\n```\n\nThe failed envelope:\n\n```json\n{\"outcome\": \"failed\", \"items\": \"[]\", \"summary\": \"<the error's code and message>\"}\n```\n",
+        "user": "{# pyagentspec-input-hint: {{ project_ref }} {{ item_key }} {{ close_as }} #}Close this work item of the project in Plane.\n\nInputs:\n- project_ref: {{ project_ref }}\n- item_key: {{ item_key }}\n- close_as: {{ close_as }}",
+        "cinatra_llm": {
+          "preferredProvider": "anthropic",
+          "preferredModel": "claude-sonnet-4-6"
+        }
+      },
+      "inputs": [
+        {
+          "title": "project_ref",
+          "type": "string"
+        },
+        {
+          "title": "item_key",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "close_as",
+          "type": "string",
+          "default": "done"
+        }
+      ],
+      "outputs": [
+        {
+          "title": "outcome",
+          "type": "string"
+        },
+        {
+          "title": "items",
+          "type": "string"
+        },
+        {
+          "title": "summary",
+          "type": "string"
+        }
+      ],
+      "metadata": {
+        "cinatra": {
+          "riskClass": "write",
+          "requiresApproval": false,
+          "publishes": true,
+          "publishRows": [
+            {
+              "label": "Work item",
+              "input": "item_key"
+            },
+            {
+              "label": "Close as",
+              "input": "close_as"
+            }
+          ],
+          "tools": [
+            "plane_work_item_close"
+          ],
+          "description": "A model step offered one tool, the Plane connector's plane_work_item_close, and no other. It is the publishing step of a close request (publishes: true): the run stops in front of it on the application's publish card, which shows the work item's key and whether it is closed as done or cancelled, and a decline ends the run before anything is written. The step checks the key against the project reference, then closes that one work item once; the tool changes only its status. It answers the outcome (closed, refused or failed), the closed item and a one-line summary.",
+          "packageName": "@cinatra-ai/plane-agent"
+        }
+      }
+    },
+    "refuse_outcome": {
+      "component_type": "PluginTemplateNode",
+      "id": "refuse_outcome",
+      "name": "Refuse an unknown request",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "refused",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "refuse_summary": {
+      "component_type": "PluginTemplateNode",
+      "id": "refuse_summary",
+      "name": "Name the unknown request",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "request",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{# pyagentspec-input-hint: {{ request }} #}the request {{ request | tojson }} is not one of set_up, comment or close; nothing was written to Plane",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
     },
     "end": {
       "component_type": "EndNode",
