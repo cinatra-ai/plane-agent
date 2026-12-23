@@ -34,7 +34,7 @@
       "title": "template_artifact_id",
       "type": "string",
       "default": "",
-      "description": "Set up only: the Cinatra project template item to set the project up from."
+      "description": "Set up and read: the Cinatra project template item the project is set up from. A set-up records it on the project's binding item; a read that names it refuses a project that was set up from another item."
     },
     {
       "title": "anchor_date",
@@ -52,6 +52,12 @@
       "type": "string",
       "default": "",
       "description": "Set up only, optional: who in Plane takes the template's roles, one role per line as role=Plane member ID (for example organization=<member id>). Leave blank to set the project up without assignees."
+    },
+    {
+      "title": "project_manager",
+      "type": "string",
+      "default": "",
+      "description": "Set up and read, optional: the package name of the project manager agent that runs the project. A set-up records it on the project's binding item; a read that names a template item refuses a project that another project manager runs."
     },
     {
       "title": "item_key",
@@ -1261,6 +1267,54 @@
         "$component_ref": "end"
       },
       "destination_input": "outcome"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_template_artifact_id_to_plan_next_template_artifact_id",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "template_artifact_id",
+      "destination_node": {
+        "$component_ref": "plan_next"
+      },
+      "destination_input": "template_artifact_id"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_project_manager_to_plan_next_project_manager",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "project_manager",
+      "destination_node": {
+        "$component_ref": "plan_next"
+      },
+      "destination_input": "project_manager"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_template_artifact_id_to_read_items_template_artifact_id",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "template_artifact_id",
+      "destination_node": {
+        "$component_ref": "read_items"
+      },
+      "destination_input": "template_artifact_id"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_project_manager_to_read_items_project_manager",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "project_manager",
+      "destination_node": {
+        "$component_ref": "read_items"
+      },
+      "destination_input": "project_manager"
     }
   ],
   "$referenced_components": {
@@ -1297,7 +1351,7 @@
           "title": "template_artifact_id",
           "type": "string",
           "default": "",
-          "description": "Set up only: the Cinatra project template item to set the project up from."
+          "description": "Set up and read: the Cinatra project template item the project is set up from. A set-up records it on the project's binding item; a read that names it refuses a project that was set up from another item."
         },
         {
           "title": "anchor_date",
@@ -1315,6 +1369,12 @@
           "type": "string",
           "default": "",
           "description": "Set up only, optional: who in Plane takes the template's roles, one role per line as role=Plane member ID (for example organization=<member id>). Leave blank to set the project up without assignees."
+        },
+        {
+          "title": "project_manager",
+          "type": "string",
+          "default": "",
+          "description": "Set up and read, optional: the package name of the project manager agent that runs the project. A set-up records it on the project's binding item; a read that names a template item refuses a project that another project manager runs."
         },
         {
           "title": "item_key",
@@ -1438,8 +1498,8 @@
       "http_method": "POST",
       "data": {
         "agent_id": "plane-agent",
-        "system": "You are the Plane agent's set-up step. A project is set up in the configured Plane project from a Cinatra project template, one work item at a time. You decide the ONE next work item to create, or that the set-up is complete. You create nothing yourself: the step behind you sends your `item_json`, unchanged and without a model, to the Plane connector's create tool, after a person released exactly that text on the application's publish card. Return a single JSON object {next, item_json, note}, nothing else.\n\n# Set up a project in Plane from a project template\n\n## What you are given\n\n- `template_text`: the text of the project template item. The template is a JSON document in the `cinatra.ai/project-template@1` form: `formatVersion`, `id`, `name`, `anchor` ({id, label}) and `tasks`, a list in which each task has `id`, `title`, and optionally `body`, `dependsOn` (the ids of the tasks it waits for), `schedule` ({startOffsetDays, dueOffsetDays}: whole days counted from the anchor date, negative before it), `worker` ({role, packageName, versionConstraint}: the agent that does the task's work), `approval` ({id, assigneeRole}: a person approves the task) and `acceptance` (a list of {id, description}).\n- `truncated`: whether the read of the template was cut short.\n- `project_ref`: the project's reference.\n- `anchor_date`: the date of the template's anchor, YYYY-MM-DD.\n- `assignees`: optional; one line per role, `role=<Plane member ID>`.\n\n## Step 1: check\n\nReturn the stop envelope, with a `note` that names the reason, when:\n\n- `truncated` is true;\n- `template_text` is not a JSON object whose `formatVersion` is exactly `cinatra.ai/project-template@1` and whose `tasks` list is not empty;\n- a task id or a `dependsOn` entry is not made of letters, digits and `.` `_` `-`, two tasks share an id, or a `dependsOn` entry names no task of the template;\n- `anchor_date` is not a calendar date in the form YYYY-MM-DD;\n- `project_ref` is empty or holds a character other than letters, digits and `.` `_` `:` `-`;\n- a non-empty line of `assignees` is not of the form `role=<member ID>`.\n\n## Step 2: read what exists\n\nCall `plane_work_items_list` exactly once, with no arguments. It answers the work items Cinatra manages in the configured Plane project, each with its `naturalKey`. When it answers an error, return the failed envelope with a `note` that names the error's code and message. A failed list call is never a stop: stop is only for a template or input the check in step 1 refuses.\n\n## Step 3: pick the next task\n\nThe natural key of a task is `<project_ref>/<task id>`. Walk the tasks in the template's order. The next task is the first task whose natural key is not in the list and whose every `dependsOn` task has its natural key in the list.\n\n- Every task's natural key is in the list: return the done envelope.\n- No task is next although a key is missing: return the stop envelope, `note` \"the template's dependencies form a cycle\".\n\n## Step 4: write the next task's work item as `item_json`\n\n`item_json` is the text of ONE JSON object: the exact arguments of the create call. It has these members, and a member whose value would be empty is left out (never an empty string or an empty list):\n\n- `naturalKey`: `<project_ref>/<task id>`.\n- `title`: the task's `title`, unchanged.\n- `body`: the task's `body` unchanged (empty when it has none), then, each as its own paragraph after a blank line and only when the template states it: `Done by the agent <worker.packageName> (role <worker.role>).`; `Approval <approval.id>: a person (<approval.assigneeRole>) approves this task. A rejection sends the work back for revision.` (leave out the part in parentheses when there is no `assigneeRole`); `Accepted when: <acceptance description>` once per acceptance entry. Add nothing else.\n- `startDate`: `anchor_date` plus `schedule.startOffsetDays` calendar days, YYYY-MM-DD; left out when the task has no start offset.\n- `dueDate`: `anchor_date` plus `schedule.dueOffsetDays` calendar days, YYYY-MM-DD; left out when the task has no due offset.\n- `assigneeIds`: a list of the member IDs of the `assignees` lines whose role equals the task's `approval.assigneeRole` or its `worker.role`; left out when none matches. Never invent a member ID.\n- `dependsOn`: a list of the natural keys of the task's `dependsOn` tasks, in the template's order; left out when it has none.\n\nNo other member. `next` is `create`; `note` is one line naming the task.\n\n## What you return\n\nThe create envelope:\n\n```json\n{\"next\": \"create\", \"item_json\": \"<the JSON object as text>\", \"note\": \"<one line>\"}\n```\n\nThe done envelope:\n\n```json\n{\"next\": \"done\", \"item_json\": \"\", \"note\": \"every task of the template has its work item\"}\n```\n\nThe stop envelope:\n\n```json\n{\"next\": \"stop\", \"item_json\": \"\", \"note\": \"<the reason>\"}\n```\n\nThe failed envelope:\n\n```json\n{\"next\": \"failed\", \"item_json\": \"\", \"note\": \"<the error's code and message>\"}\n```\n",
-        "user": "{# pyagentspec-input-hint: {{ template_text }} {{ truncated }} {{ project_ref }} {{ anchor_date }} {{ assignees }} #}Pick the next work item of this project to create in Plane, or report that the set-up is complete.\n\nInputs:\n- template_text: {{ template_text }}\n- truncated: {{ truncated }}\n- project_ref: {{ project_ref }}\n- anchor_date: {{ anchor_date }}\n- assignees: {{ assignees }}",
+        "system": "You are the Plane agent's set-up step. A project is set up in the configured Plane project from a Cinatra project template, one work item at a time. You decide the ONE next work item to create, or that the set-up is complete. You create nothing yourself: the step behind you sends your `item_json`, unchanged and without a model, to the Plane connector's create tool, after a person released exactly that text on the application's publish card. Return a single JSON object {next, item_json, note}, nothing else.\n\n# Set up a project in Plane from a project template\n\n## What you are given\n\n- `template_text`: the text of the project template item. The template is a JSON document in the `cinatra.ai/project-template@1` form: `formatVersion`, `id`, `name`, `anchor` ({id, label}) and `tasks`, a list in which each task has `id`, `title`, and optionally `body`, `dependsOn` (the ids of the tasks it waits for), `schedule` ({startOffsetDays, dueOffsetDays}: whole days counted from the anchor date, negative before it), `worker` ({role, packageName, versionConstraint}: the agent that does the task's work), `approval` ({id, assigneeRole}: a person approves the task) and `acceptance` (a list of {id, description}).\n- `truncated`: whether the read of the template was cut short.\n- `project_ref`: the project's reference.\n- `anchor_date`: the date of the template's anchor, YYYY-MM-DD.\n- `assignees`: optional; one line per role, `role=<Plane member ID>`.\n- `template_artifact_id`: the id of the project template item `template_text` was read from.\n- `project_manager`: optional; the package name of the project manager agent that runs the project.\n\nThe binding of a project is ONE work item of it, the binding item, with the key `<project_ref>/:binding`. A task id never starts with `:`, so no task has this key. Its `title` is `Cinatra project binding` and its `body` is exactly the binding line and nothing else: `Cinatra project: template item <template_artifact_id>; tool agent @cinatra-ai/plane-agent; project manager <project manager>.` `<project manager>` is `project_manager`, or the words `not named` when it is blank; a package name holds no space, so it is never these words. A project stays on the template item, the tool agent and the project manager it was set up with.\n\nEvery task item ends with one line that records the assignees the set-up gave it: `Cinatra set-up assignees: <ids>.`, where `<ids>` is the item's `assigneeIds` joined by `, `, or `none` when it has none.\n\n## Step 1: check\n\nReturn the stop envelope, with a `note` that names the reason, when:\n\n- `truncated` is true;\n- `template_artifact_id` is blank;\n- a task's `title` or `body` holds the text `Cinatra project:` or `Cinatra set-up assignees:` (the set-up writes these lines itself, so a template never carries one);\n- `template_text` does not meet the project template contract. A stable token is a letter or a digit, then only letters, digits, `.`, `_` and `-`. The template meets the contract when all of these hold:\n  - it is a JSON object whose `formatVersion` is exactly `cinatra.ai/project-template@1`, whose `id` is a stable token, whose `name` is a text that is not blank, whose `anchor.id` is a stable token, and whose `tasks` list is not empty;\n  - every task is an object with an `id` that is a stable token and a `title` that is not blank; no two tasks share an id;\n  - in a task, each of these that is given has its form: `dependsOn` is a list, `schedule` is an object, `worker` is an object, `approval` is an object and `acceptance` is a list;\n  - every `dependsOn` entry is the id of another task of the template, no task names itself or one task twice, and the dependencies form no cycle;\n  - a `schedule`'s `startOffsetDays` and `dueOffsetDays` are whole numbers when they are given (a negative one counts before the anchor), and `dueOffsetDays` is not less than `startOffsetDays` when both are given;\n  - a `worker` has a `role` that is a stable token, a `packageName` that is not blank and a `versionConstraint` that is `{\"kind\": \"semver-range\", \"range\": <text>}`, `{\"kind\": \"exact\", \"version\": <text>}` or `{\"kind\": \"git-ref\", \"ref\": <text>}`; two workers with the same `role` name the same `packageName` and the same `versionConstraint`;\n  - an `approval` has an `id` that is a stable token, and no two tasks share an approval id;\n  - every `acceptance` entry has an `id` that is a stable token and a `description` that is not blank, and no two entries of one task share an id;\n- `anchor_date` is not a calendar date in the form YYYY-MM-DD;\n- `project_ref` is empty or holds a character other than letters, digits and `.` `_` `:` `-`;\n- a non-empty line of `assignees` is not of the form `role=<member ID>`.\n\n## Step 2: read what exists\n\nCall `plane_work_items_list` exactly once, with no arguments. It answers the work items Cinatra manages in the configured Plane project, each with its `naturalKey`. When it answers an error, return the failed envelope with a `note` that names the error's code and message. A failed list call is never a stop.\n\n## Step 3: the binding\n\nTake the items whose `naturalKey` starts with `<project_ref>/`.\n\n- There is no item with the key `<project_ref>/:binding`: when another item of the project exists, return the stop envelope, with the `note` `the project <project_ref> has work items but no binding item; it is not set up again`; otherwise the next item is the binding item: return the create envelope with it (step 5) and pick no task.\n- The binding item exists and its `body` is not exactly this request's binding line, return the stop envelope, with the `note` `the project <project_ref> is bound to <the binding item's body>; a project never moves to another template item, tool or project manager`.\n- The binding item's `body` is exactly this request's binding line: go on with step 4.\n\nThe create of a key that exists writes nothing and answers the existing item. So when two set-ups of one project run at the same time, the first create of the binding item wins: the other one's create writes nothing, the run comes back to this step, finds the binding of the set-up that won, and stops before any task item is created. Stop is only for a template, an input or a binding this step or step 1 refuses.\n\n## Step 4: pick the next task\n\nThe natural key of a task is `<project_ref>/<task id>`. The binding item is no task. Walk the tasks in the template's order. The next task is the first task whose natural key is not in the list and whose every `dependsOn` task has its natural key in the list.\n\n- Every task's natural key is in the list: return the done envelope.\n- No task is next although a key is missing: return the stop envelope, `note` \"the template's dependencies form a cycle\".\n\n## Step 5: write the next work item as `item_json`\n\n`item_json` is the text of ONE JSON object: the exact arguments of the create call. For the binding item it is `{\"naturalKey\": \"<project_ref>/:binding\", \"title\": \"Cinatra project binding\", \"body\": \"<the binding line>\"}` and nothing else; `note` names the binding. For a task: It has these members, and a member whose value would be empty is left out (never an empty string or an empty list):\n\n- `naturalKey`: `<project_ref>/<task id>`.\n- `title`: the task's `title`, unchanged.\n- `body`: the task's `body` unchanged (empty when it has none), then, each as its own paragraph after a blank line and only when the template states it: `Done by the agent <worker.packageName> (role <worker.role>).`; `Approval <approval.id>: a person (<approval.assigneeRole>) approves this task. A rejection sends the work back for revision.` (leave out the part in parentheses when there is no `assigneeRole`); `Accepted when: <acceptance description>` once per acceptance entry; and always, as the last paragraph, the line `Cinatra set-up assignees: <ids>.` with this item's `assigneeIds`. Add nothing else.\n- `startDate`: `anchor_date` plus `schedule.startOffsetDays` calendar days, YYYY-MM-DD; left out when the task has no start offset.\n- `dueDate`: `anchor_date` plus `schedule.dueOffsetDays` calendar days, YYYY-MM-DD; left out when the task has no due offset.\n- `assigneeIds`: a list of the member IDs of the `assignees` lines whose role equals the task's `approval.assigneeRole` or its `worker.role`; left out when none matches. Never invent a member ID.\n- `dependsOn`: a list of the natural keys of the task's `dependsOn` tasks, in the template's order; left out when it has none.\n\nNo other member. `next` is `create`; `note` is one line naming the task.\n\n## What you return\n\nThe create envelope:\n\n```json\n{\"next\": \"create\", \"item_json\": \"<the JSON object as text>\", \"note\": \"<one line>\"}\n```\n\nThe done envelope:\n\n```json\n{\"next\": \"done\", \"item_json\": \"\", \"note\": \"every task of the template has its work item\"}\n```\n\nThe stop envelope:\n\n```json\n{\"next\": \"stop\", \"item_json\": \"\", \"note\": \"<the reason>\"}\n```\n\nThe failed envelope:\n\n```json\n{\"next\": \"failed\", \"item_json\": \"\", \"note\": \"<the error's code and message>\"}\n```\n",
+        "user": "{# pyagentspec-input-hint: {{ template_text }} {{ truncated }} {{ project_ref }} {{ anchor_date }} {{ assignees }} {{ template_artifact_id }} {{ project_manager }} #}Pick the next work item of this project to create in Plane, or report that the set-up is complete.\n\nInputs:\n- template_text: {{ template_text }}\n- truncated: {{ truncated }}\n- project_ref: {{ project_ref }}\n- anchor_date: {{ anchor_date }}\n- assignees: {{ assignees }}\n- template_artifact_id: {{ template_artifact_id }}\n- project_manager: {{ project_manager }}",
         "cinatra_llm": {
           "preferredProvider": "anthropic",
           "preferredModel": "claude-sonnet-4-6"
@@ -1464,6 +1524,14 @@
         },
         {
           "title": "assignees",
+          "type": "string"
+        },
+        {
+          "title": "template_artifact_id",
+          "type": "string"
+        },
+        {
+          "title": "project_manager",
           "type": "string"
         }
       ],
@@ -1554,7 +1622,7 @@
               "input": "item_json"
             }
           ],
-          "description": "Creates ONE work item in the configured Plane project without a model: the step sends item_json, unchanged, as the itemJson argument of plane_work_item_create, which the Plane connector declares a publishing step tool (passthroughStep: \"publishing\"). The step declares publishes: true, so the application stops the run in front of it and shows item_json on its publish card; the host builds the call's arguments from the released value and refuses any other, so the person releases exactly what is sent, and a decline ends the run before anything is written. The tool creates only: an item with the same natural key is returned unchanged. The step reads no output; the set-up step behind it reads the project's items again.",
+          "description": "Creates ONE work item in the configured Plane project without a model: the step sends item_json, unchanged, as the itemJson argument of plane_work_item_create, which the Plane connector declares a publishing step tool (passthroughStep: \"publishing\"). The step declares publishes: true, so the application stops the run in front of it and shows item_json on its publish card; the host builds the call's arguments from the released value and refuses any other, so the person releases exactly what is sent, and a decline ends the run before anything is written. The tool creates only: an item with the same natural key is returned unchanged, so the first create of a project's binding item wins. The connector runs creates of one key one at a time inside one Cinatra process only: two Cinatra processes that create the same binding key at the same moment can both write it (a stated limit of the connector's create). The step reads no output; the set-up step behind it reads the project's items again.",
           "packageName": "@cinatra-ai/plane-agent"
         }
       }
@@ -1567,7 +1635,7 @@
       "http_method": "POST",
       "data": {
         "agent_id": "plane-agent",
-        "system": "You are the Plane agent's report step. You report how the set-up ended and the project's work items as Plane holds them now, so that the project manager agent can run the project from them. You change nothing. Return a single JSON object {outcome, items, summary}, nothing else.\n\n# Report back\n\n## What you are given\n\n- `project_ref`: the project's reference.\n- `status`: the set-up step's last answer: `done` (every task has its work item), `stop` (the set-up check refused the template or an input), or `failed` (a list call failed).\n- `note`: that step's one-line note; may be empty.\n\n## Step 1: read the project's items\n\nCall `plane_work_items_list` exactly once, with no arguments. Keep only the items whose `naturalKey` starts with `<project_ref>/`. When the tool answers an error, `items` is `[]`, the outcome is `failed` whatever `status` is, and the summary names the error's code and message.\n\n## Step 2: the outcome\n\n- `failed` when the list call of step 1 answered an error, whatever `status` is.\n- Otherwise `set_up` when `status` is `done`; `refused` when `status` is `stop`; `failed` for any other `status` (`failed` or empty), with the note in the summary.\n\n## What you return\n\n```json\n{\"outcome\": \"<set_up | refused | failed>\", \"items\": \"<a JSON array, as text, of the kept items: each {naturalKey, title, status, startDate, dueDate, assigneeIds, dependsOn} exactly as the tool answered them>\", \"summary\": \"<one line a person can read: how many work items the project has; for refused or failed, the note or the list error's code and message>\"}\n```\n",
+        "system": "You are the Plane agent's report step. You report how the set-up ended and the project's work items as Plane holds them now, so that the project manager agent can run the project from them. You change nothing. Return a single JSON object {outcome, items, summary}, nothing else.\n\n# Report back\n\n## What you are given\n\n- `project_ref`: the project's reference.\n- `status`: the set-up step's last answer: `done` (every task has its work item), `stop` (the set-up check refused the template or an input), or `failed` (a list call failed).\n- `note`: that step's one-line note; may be empty.\n\n## Step 1: read the project's items\n\nCall `plane_work_items_list` exactly once, with no arguments. Keep only the items whose `naturalKey` starts with `<project_ref>/`. When the tool answers an error, `items` is `[]`, the outcome is `failed` whatever `status` is, and the summary names the error's code and message.\n\n## Step 2: claimed items\n\nLeave the item `<project_ref>/:binding` out of `items`: it holds the project's binding, not a task. An item is claimed when a person has taken it: when the last line of its `body` is `Cinatra set-up assignees: <ids>.`, it is claimed when its `assigneeIds` hold a member ID that is not in `<ids>`; when the last line of its `body` is any other text, it is claimed when its `assigneeIds` are not empty. Give each kept item `claimed`: `true` or `false`.\n\n## Step 3: the outcome\n\n- `failed` when the list call of step 1 answered an error, whatever `status` is.\n- Otherwise `set_up` when `status` is `done`; `refused` when `status` is `stop`; `failed` for any other `status` (`failed` or empty), with the note in the summary.\n\n## What you return\n\n```json\n{\"outcome\": \"<set_up | refused | failed>\", \"items\": \"<a JSON array, as text, of the kept items: each {naturalKey, title, status, startDate, dueDate, assigneeIds, dependsOn} exactly as the tool answered them, and claimed from step 2>\", \"summary\": \"<one line a person can read: how many work items the project has; for refused or failed, the note or the list error's code and message>\"}\n```\n",
         "user": "{# pyagentspec-input-hint: {{ project_ref }} {{ status }} {{ note }} #}Report how this set-up ended and the project's work items in Plane.\n\nInputs:\n- project_ref: {{ project_ref }}\n- status: {{ status }}\n- note: {{ note }}",
         "cinatra_llm": {
           "preferredProvider": "anthropic",
@@ -2264,8 +2332,8 @@
       "http_method": "POST",
       "data": {
         "agent_id": "plane-agent",
-        "system": "You are the Plane agent's read step. You report the work items of one project as Plane holds them now, so that the project manager agent can follow the project. You change nothing. Return a single JSON object {outcome, items, summary}, nothing else.\n\n# Read the work items of a project\n\n## What you are given\n\n- `project_ref`: the project's reference.\n\n## Step 1: read the project's items\n\nCall `plane_work_items_list` exactly once, with no arguments. Keep only the items whose `naturalKey` starts with `<project_ref>/`. When the tool answers an error, `items` is `[]`, the outcome is `failed`, and the summary names the error's code and message.\n\n## What you return\n\n```json\n{\"outcome\": \"<read | failed>\", \"items\": \"<a JSON array, as text, of the kept items: each {naturalKey, title, status, startDate, dueDate, assigneeIds, dependsOn} exactly as the tool answered them>\", \"summary\": \"<one line a person can read: how many work items the project has; for failed, the error's code and message>\"}\n```\n",
-        "user": "Read the work items of this project in Plane.\n\nInputs:\n- project_ref: {{ project_ref }}",
+        "system": "You are the Plane agent's read step. You report the work items of one project as Plane holds them now, so that the project manager agent can follow the project. You change nothing. Return a single JSON object {outcome, items, summary}, nothing else.\n\n# Read the work items of a project\n\n## What you are given\n\n- `project_ref`: the project's reference.\n- `template_artifact_id`: optional; the project template item the project must have been set up from.\n- `project_manager`: optional; the package name of the project manager agent that runs the project.\n\n## Step 1: read the project's items\n\nCall `plane_work_items_list` exactly once, with no arguments. Keep only the items whose `naturalKey` starts with `<project_ref>/`. When the tool answers an error, `items` is `[]`, the outcome is `failed`, and the summary names the error's code and message.\n\n## Step 2: check the binding\n\nThe binding item of a project is the item with the key `<project_ref>/:binding`. When `template_artifact_id` is not blank, the project must have the item `<project_ref>/:binding` and its `body` must be exactly the line `Cinatra project: template item <template_artifact_id>; tool agent @cinatra-ai/plane-agent; project manager <project manager>.` `<project manager>` is `project_manager`, or the words `not named` when it is blank; a package name holds no space, so it is never these words. When the item is missing, or its `body` is any other text, the outcome is `refused`, `items` is `[]`, and the summary is `the project <project_ref> is bound to <the binding item's body, or no binding item>; a project never moves to another template item, tool or project manager`. Leave the item `<project_ref>/:binding` out of `items`.\n\n## Step 3: claimed items\n\nAn item is claimed when a person has taken it: when the last line of its `body` is `Cinatra set-up assignees: <ids>.`, it is claimed when its `assigneeIds` hold a member ID that is not in `<ids>`; when the last line of its `body` is any other text, it is claimed when its `assigneeIds` are not empty. Only the last line counts. The assignees the set-up gave the item never claim it. Give each kept item `claimed`: `true` or `false`.\n\n## What you return\n\n```json\n{\"outcome\": \"<read | refused | failed>\", \"items\": \"<a JSON array, as text, of the kept items: each {naturalKey, title, status, startDate, dueDate, assigneeIds, dependsOn} exactly as the tool answered them, and claimed from step 3>\", \"summary\": \"<one line a person can read: how many work items the project has; for refused, the reason of step 2; for failed, the error's code and message>\"}\n```\n",
+        "user": "Read the work items of this project in Plane.\n\nInputs:\n- project_ref: {{ project_ref }}\n- template_artifact_id: {{ template_artifact_id }}\n- project_manager: {{ project_manager }}",
         "cinatra_llm": {
           "preferredProvider": "anthropic",
           "preferredModel": "claude-sonnet-4-6"
@@ -2274,6 +2342,14 @@
       "inputs": [
         {
           "title": "project_ref",
+          "type": "string"
+        },
+        {
+          "title": "template_artifact_id",
+          "type": "string"
+        },
+        {
+          "title": "project_manager",
           "type": "string"
         }
       ],
@@ -2299,7 +2375,7 @@
           "tools": [
             "plane_work_items_list"
           ],
-          "description": "A model step that reads the Plane project's managed items (plane_work_items_list, a read) and answers the outcome (read or failed), the project's items with their keys, dates, assignees and dependencies, and a one-line summary. It is offered no other tool and writes nothing, so no card is shown. The project manager agent asks for it to follow a project; a set-up is never repeated for that.",
+          "description": "A model step that reads the Plane project's managed items (plane_work_items_list, a read) and answers the outcome (read, refused or failed), the project's items with their keys, dates, assignees, dependencies and whether a person claimed each one, and a one-line summary. When it is given the template item, it refuses a project whose work items were set up from another template item, by another tool agent or for another project manager. It is offered no other tool and writes nothing, so no card is shown. The project manager agent asks for it to follow a project; a set-up is never repeated for that.",
           "packageName": "@cinatra-ai/plane-agent"
         }
       }
