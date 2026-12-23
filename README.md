@@ -23,3 +23,5 @@ Once a release of this package is published, install it from the Cinatra marketp
 - Add a plain-text comment, exactly as released, to the work item with the key you name (`item_key`); the outcome is `commented`, `refused` or `failed`
 - Close the work item with the key you name as `done` or `cancelled`; only its status changes, and the outcome is `closed`, `refused` or `failed`
 - Refuse a comment or a close whose work item key is not of the named project, before any write
+- Keep a project on one template item, one tool and one project manager: every work item it creates carries a line naming them (`project_manager` names the project manager), and a later set-up, or a read that names the template item, is refused when the project's items name another one
+- Report for each work item whether a person claimed it: an assignee other than the ones the set-up gave it

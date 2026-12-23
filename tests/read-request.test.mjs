@@ -213,11 +213,11 @@ test("the read step is a model step that is offered the list tool and no other t
   assert.deepEqual(step.outputs.map((o) => o.title), ["outcome", "items", "summary"]);
 });
 
-test("the read step asks for the list once, keeps the project's items and says read or failed", () => {
+test("the read step asks for the list once, keeps the project's items and says read, refused or failed", () => {
   const system = nodes.read_items.data.system;
   assert.match(system, /Call `plane_work_items_list` exactly once, with no arguments/);
   assert.match(system, /starts with `<project_ref>\/`/);
-  assert.match(system, /<read \| failed>/);
+  assert.match(system, /<read \| refused \| failed>/);
   for (const field of ["naturalKey", "title", "status", "startDate", "dueDate", "assigneeIds", "dependsOn"]) {
     assert.ok(system.includes(field), `the report carries ${field}`);
   }
