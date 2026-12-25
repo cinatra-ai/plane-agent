@@ -61,6 +61,7 @@ function renderTemplate(source, vars) {
     const inline = /^([\s\S]+?)\s+if\s+([\s\S]+?)\s+else\s+([\s\S]+)$/.exec(js);
     if (inline) return `((${toJs(inline[2])}) ? (${toJs(inline[1])}) : (${toJs(inline[3])}))`;
     js = js.replace(/^namespace\(([\s\S]*)\)$/, (_, kwargs) => "({" + kwargs.replace(/(\w+)=(?!=)/g, "$1:") + "})");
+    js = js.replace(/(\w+)\|reject\("in", (\w+)\)\|list\|length/g, "[...$1].filter((c) => !$2.includes(c)).length");
     js = js.replace(/\[(\w+)\]\|tojson/g, "JSON.stringify([$1])");
     js = js.replace(/([\w.]+)\|length/g, "$1.length").replace(/([\w.]+)\|tojson/g, "JSON.stringify($1)");
     js = js.replace(/([\w.]+)\[([\w.]*):([\w.]*)\]/g, (_, name, a, b) => `${name}.slice(${a || 0}${b ? `, ${b}` : ""})`);
