@@ -83,6 +83,12 @@ const fed = (from, output, to, input) => flow.data_flow_connections.some(
     && e.destination_node.$component_ref === to && e.destination_input === input,
 );
 
+// The data edges into a step, each as "input from step.output".
+const feeds = (to) => flow.data_flow_connections
+  .filter((e) => e.destination_node.$component_ref === to)
+  .map((e) => `${e.destination_input} from ${e.source_node.$component_ref}.${e.source_output}`)
+  .sort();
+
 test("reschedule is a request with its two dates, at the start and in the flow's inputs", () => {
   for (const inputs of [flow.inputs, nodes.start.inputs]) {
     assert.ok(inputs.find((i) => i.title === "request").json_schema.enum.includes("reschedule"));
@@ -129,7 +135,7 @@ test("the card is reached only through the check, the read and the date check", 
   ]) {
     assert.deepEqual(toStep(from, branch), [to], `${from} ${branch ?? ""}`);
   }
-  for (const id of ["reschedule_read", "reschedule_present", "reschedule_dates", "reschedule_json", "reschedule_item"]) {
+  for (const id of ["reschedule_gate", "reschedule_read", "reschedule_read_gate", "reschedule_present", "reschedule_plan", "reschedule_plan_gate", "reschedule_dates", "reschedule_json", "reschedule_item"]) {
     assert.equal(flow.control_flow_connections.filter((e) => e.to_node.$component_ref === id).length, 1, id);
   }
   assert.deepEqual(nodes.reschedule_read_gate.mapping, { read: "ok" });
@@ -139,11 +145,24 @@ test("the card is reached only through the check, the read and the date check", 
       assert.ok(fed("start", name, step, name), `${step} ${name}`);
     }
   }
-  assert.ok(fed("reschedule_read", "outcome", "reschedule_read_gate", "check"));
-  assert.ok(fed("reschedule_read", "lines", "reschedule_present", "lines"));
-  assert.ok(fed("reschedule_present", "output", "reschedule_plan", "present"));
+  // Nothing else feeds a gate or the date check: each value comes from its one source.
+  assert.deepEqual(feeds("reschedule_gate"), ["check from reschedule_check.output"]);
+  assert.deepEqual(feeds("reschedule_read_gate"), ["check from reschedule_read.outcome"]);
+  assert.deepEqual(feeds("reschedule_present"), [
+    "found from reschedule_read.found",
+    "item_key from start.item_key",
+    "key from reschedule_read.key",
+    "present_due from reschedule_read.present_due",
+    "present_start from reschedule_read.present_start",
+  ]);
+  assert.deepEqual(feeds("reschedule_plan"), [
+    "due_date from start.due_date",
+    "item_key from start.item_key",
+    "present from reschedule_present.output",
+    "start_date from start.start_date",
+  ]);
+  assert.deepEqual(feeds("reschedule_plan_gate"), ["check from reschedule_plan.output"]);
   assert.ok(fed("reschedule_present", "output", "reschedule_dates", "present"));
-  assert.ok(fed("reschedule_plan", "output", "reschedule_plan_gate", "check"));
   assert.ok(fed("reschedule_dates", "output", "reschedule_item", "date_change"));
 });
 
@@ -156,12 +175,29 @@ test("the read before a change of dates is offered the list tool only and shows 
   assert.equal(step.metadata.cinatra.publishes, false);
   assert.ok(step.data.cinatra_llm?.preferredProvider);
   assert.match(step.data.system, /Call `plane_work_items_list` exactly once, with no arguments/);
+  assert.match(step.data.system, /the number of items whose `naturalKey` is exactly `item_key`/);
   assert.match(step.data.user, /\{\{ project_ref \}\}/);
-  assert.deepEqual(step.inputs.map((i) => i.title), ["project_ref"]);
-  assert.ok(fed("start", "project_ref", "reschedule_read", "project_ref"));
+  assert.match(step.data.user, /\{\{ item_key \}\}/);
+  assert.deepEqual(step.inputs.map((i) => i.title), ["project_ref", "item_key"]);
+  assert.deepEqual(step.outputs.map((o) => o.title), ["outcome", "found", "key", "present_start", "present_due", "note"]);
+  assert.deepEqual(feeds("reschedule_read"), ["item_key from start.item_key", "project_ref from start.project_ref"]);
 });
 
 test("the reschedule answers rescheduled, the changed item and a summary, refused or failed with the reason", () => {
+  assert.deepEqual(feeds("reschedule_outcome"), [
+    "due_date from start.due_date",
+    "error from reschedule_item.error",
+    "item from reschedule_item.item",
+    "item_key from start.item_key",
+    "start_date from start.start_date",
+  ]);
+  assert.deepEqual(feeds("reschedule_items"), ["item from reschedule_item.item", "verdict from reschedule_outcome.output"]);
+  assert.deepEqual(feeds("reschedule_summary"), [
+    "error from reschedule_item.error",
+    "item from reschedule_item.item",
+    "item_key from start.item_key",
+    "verdict from reschedule_outcome.output",
+  ]);
   for (const [from, output] of [["reschedule_outcome", "outcome"], ["reschedule_items", "items"], ["reschedule_summary", "summary"]]) {
     assert.ok(fed(from, "output", "end", output), `${from} -> ${output}`);
   }

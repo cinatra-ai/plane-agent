@@ -1745,6 +1745,18 @@
     },
     {
       "component_type": "DataFlowEdge",
+      "name": "start_item_key_to_reschedule_read_item_key",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "item_key",
+      "destination_node": {
+        "$component_ref": "reschedule_read"
+      },
+      "destination_input": "item_key"
+    },
+    {
+      "component_type": "DataFlowEdge",
       "name": "reschedule_read_outcome_to_reschedule_read_gate_check",
       "source_node": {
         "$component_ref": "reschedule_read"
@@ -1817,15 +1829,51 @@
     },
     {
       "component_type": "DataFlowEdge",
-      "name": "reschedule_read_lines_to_reschedule_present_lines",
+      "name": "reschedule_read_found_to_reschedule_present_found",
       "source_node": {
         "$component_ref": "reschedule_read"
       },
-      "source_output": "lines",
+      "source_output": "found",
       "destination_node": {
         "$component_ref": "reschedule_present"
       },
-      "destination_input": "lines"
+      "destination_input": "found"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_read_key_to_reschedule_present_key",
+      "source_node": {
+        "$component_ref": "reschedule_read"
+      },
+      "source_output": "key",
+      "destination_node": {
+        "$component_ref": "reschedule_present"
+      },
+      "destination_input": "key"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_read_present_start_to_reschedule_present_present_start",
+      "source_node": {
+        "$component_ref": "reschedule_read"
+      },
+      "source_output": "present_start",
+      "destination_node": {
+        "$component_ref": "reschedule_present"
+      },
+      "destination_input": "present_start"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_read_present_due_to_reschedule_present_present_due",
+      "source_node": {
+        "$component_ref": "reschedule_read"
+      },
+      "source_output": "present_due",
+      "destination_node": {
+        "$component_ref": "reschedule_present"
+      },
+      "destination_input": "present_due"
     },
     {
       "component_type": "DataFlowEdge",
@@ -1973,6 +2021,18 @@
     },
     {
       "component_type": "DataFlowEdge",
+      "name": "reschedule_item_item_to_reschedule_outcome_item",
+      "source_node": {
+        "$component_ref": "reschedule_item"
+      },
+      "source_output": "item",
+      "destination_node": {
+        "$component_ref": "reschedule_outcome"
+      },
+      "destination_input": "item"
+    },
+    {
+      "component_type": "DataFlowEdge",
       "name": "reschedule_item_error_to_reschedule_outcome_error",
       "source_node": {
         "$component_ref": "reschedule_item"
@@ -1985,6 +2045,66 @@
     },
     {
       "component_type": "DataFlowEdge",
+      "name": "start_item_key_to_reschedule_outcome_item_key",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "item_key",
+      "destination_node": {
+        "$component_ref": "reschedule_outcome"
+      },
+      "destination_input": "item_key"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_start_date_to_reschedule_outcome_start_date",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "start_date",
+      "destination_node": {
+        "$component_ref": "reschedule_outcome"
+      },
+      "destination_input": "start_date"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_due_date_to_reschedule_outcome_due_date",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "due_date",
+      "destination_node": {
+        "$component_ref": "reschedule_outcome"
+      },
+      "destination_input": "due_date"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_outcome_output_to_reschedule_items_verdict",
+      "source_node": {
+        "$component_ref": "reschedule_outcome"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "reschedule_items"
+      },
+      "destination_input": "verdict"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_outcome_output_to_reschedule_summary_verdict",
+      "source_node": {
+        "$component_ref": "reschedule_outcome"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "reschedule_summary"
+      },
+      "destination_input": "verdict"
+    },
+    {
+      "component_type": "DataFlowEdge",
       "name": "reschedule_item_item_to_reschedule_items_item",
       "source_node": {
         "$component_ref": "reschedule_item"
@@ -1994,18 +2114,6 @@
         "$component_ref": "reschedule_items"
       },
       "destination_input": "item"
-    },
-    {
-      "component_type": "DataFlowEdge",
-      "name": "reschedule_item_error_to_reschedule_items_error",
-      "source_node": {
-        "$component_ref": "reschedule_item"
-      },
-      "source_output": "error",
-      "destination_node": {
-        "$component_ref": "reschedule_items"
-      },
-      "destination_input": "error"
     },
     {
       "component_type": "DataFlowEdge",
@@ -3212,7 +3320,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{#- pyagentspec-input-hint: {{ project_ref }} {{ item_key }} {{ start_date }} {{ due_date }} -#}{%- set ref_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-\" -%}{%- set id_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-\" -%}{%- set ns = namespace(ref_bad=(project_ref|length == 0), id_bad=false, start_bad=false, due_bad=false) -%}{%- for ch in project_ref %}{% if ch not in ref_chars %}{% set ns.ref_bad = true %}{% endif %}{% endfor -%}{%- set prefix = project_ref ~ \"/\" -%}{%- set task_id = item_key[prefix|length:] if item_key.startswith(prefix) else \"\" -%}{%- if task_id|length == 0 %}{% set ns.id_bad = true %}{% endif -%}{%- for ch in task_id %}{% if ch not in id_chars %}{% set ns.id_bad = true %}{% endif %}{% endfor -%}{%- if start_date|length > 0 -%}{%- if start_date|length != 10 or start_date[4] != \"-\" or start_date[7] != \"-\" %}{% set ns.start_bad = true %}{% endif -%}{%- for ch in start_date[0:4] ~ start_date[5:7] ~ start_date[8:10] %}{% if ch not in \"0123456789\" %}{% set ns.start_bad = true %}{% endif %}{% endfor -%}{%- if not ns.start_bad -%}{%- set y = start_date[0:4]|int -%}{%- set m = start_date[5:7]|int -%}{%- set d = start_date[8:10]|int -%}{%- set last = 31 -%}{%- if m == 4 or m == 6 or m == 9 or m == 11 %}{% set last = 30 %}{% endif -%}{%- if m == 2 %}{% set last = 28 %}{% if y % 400 == 0 or (y % 4 == 0 and y % 100 != 0) %}{% set last = 29 %}{% endif %}{% endif -%}{%- if y < 1 or m < 1 or m > 12 or d < 1 or d > last %}{% set ns.start_bad = true %}{% endif -%}{%- endif -%}{%- endif -%}{%- if due_date|length > 0 -%}{%- if due_date|length != 10 or due_date[4] != \"-\" or due_date[7] != \"-\" %}{% set ns.due_bad = true %}{% endif -%}{%- for ch in due_date[0:4] ~ due_date[5:7] ~ due_date[8:10] %}{% if ch not in \"0123456789\" %}{% set ns.due_bad = true %}{% endif %}{% endfor -%}{%- if not ns.due_bad -%}{%- set y = due_date[0:4]|int -%}{%- set m = due_date[5:7]|int -%}{%- set d = due_date[8:10]|int -%}{%- set last = 31 -%}{%- if m == 4 or m == 6 or m == 9 or m == 11 %}{% set last = 30 %}{% endif -%}{%- if m == 2 %}{% set last = 28 %}{% if y % 400 == 0 or (y % 4 == 0 and y % 100 != 0) %}{% set last = 29 %}{% endif %}{% endif -%}{%- if y < 1 or m < 1 or m > 12 or d < 1 or d > last %}{% set ns.due_bad = true %}{% endif -%}{%- endif -%}{%- endif -%}{%- if ns.ref_bad -%}the project reference {{ project_ref|tojson }} is empty or holds a character other than letters, digits and . _ : -; nothing was written to Plane{%- elif ns.id_bad -%}the work item key {{ item_key|tojson }} is not the project reference {{ project_ref|tojson }}, a slash and one task id of letters, digits and . _ - only; nothing was written to Plane{%- elif start_date|length == 0 and due_date|length == 0 -%}neither start_date nor due_date is given; nothing was written to Plane{%- elif ns.start_bad -%}start_date {{ start_date|tojson }} is not a date in the form YYYY-MM-DD; nothing was written to Plane{%- elif ns.due_bad -%}due_date {{ due_date|tojson }} is not a date in the form YYYY-MM-DD; nothing was written to Plane{%- elif start_date|length > 0 and due_date|length > 0 and due_date < start_date -%}the due date {{ due_date }} is before the start date {{ start_date }}; nothing was written to Plane{%- else -%}ok{%- endif -%}",
+      "template": "{#- pyagentspec-input-hint: {{ project_ref }} {{ item_key }} {{ start_date }} {{ due_date }} -#}{%- set ref_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-\" -%}{%- set id_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-\" -%}{%- set prefix = project_ref ~ \"/\" -%}{%- set task_id = item_key[prefix|length:] if item_key[:prefix|length] == prefix else \"\" -%}{%- set starty = start_date[0:4]|int -%}{%- set startm = start_date[5:7]|int -%}{%- set startd = start_date[8:10]|int -%}{%- set start_ok = start_date|length == 10 and start_date[4:5] == \"-\" and start_date[7:8] == \"-\" and (start_date[0:4] ~ start_date[5:7] ~ start_date[8:10])|reject(\"in\", \"0123456789\")|list|length == 0 and starty >= 1 and startm >= 1 and startm <= 12 and startd >= 1 and startd <= 31 and not (startm in [4, 6, 9, 11] and startd > 30) and not (startm == 2 and startd > 29) and not (startm == 2 and startd == 29 and not (starty % 400 == 0 or (starty % 4 == 0 and starty % 100 != 0))) -%}{%- set duey = due_date[0:4]|int -%}{%- set duem = due_date[5:7]|int -%}{%- set dued = due_date[8:10]|int -%}{%- set due_ok = due_date|length == 10 and due_date[4:5] == \"-\" and due_date[7:8] == \"-\" and (due_date[0:4] ~ due_date[5:7] ~ due_date[8:10])|reject(\"in\", \"0123456789\")|list|length == 0 and duey >= 1 and duem >= 1 and duem <= 12 and dued >= 1 and dued <= 31 and not (duem in [4, 6, 9, 11] and dued > 30) and not (duem == 2 and dued > 29) and not (duem == 2 and dued == 29 and not (duey % 400 == 0 or (duey % 4 == 0 and duey % 100 != 0))) -%}{%- if project_ref|length == 0 or project_ref|reject(\"in\", ref_chars)|list|length > 0 -%}the project reference {{ project_ref|tojson }} is empty or holds a character other than letters, digits and . _ : -; nothing was written to Plane{%- elif task_id|length == 0 or task_id|reject(\"in\", id_chars)|list|length > 0 -%}the work item key {{ item_key|tojson }} is not the project reference {{ project_ref|tojson }}, a slash and one task id of letters, digits and . _ - only; nothing was written to Plane{%- elif start_date|length == 0 and due_date|length == 0 -%}neither start_date nor due_date is given; nothing was written to Plane{%- elif start_date|length > 0 and not start_ok -%}start_date {{ start_date|tojson }} is not a date in the form YYYY-MM-DD; nothing was written to Plane{%- elif due_date|length > 0 and not due_ok -%}due_date {{ due_date|tojson }} is not a date in the form YYYY-MM-DD; nothing was written to Plane{%- elif start_date|length > 0 and due_date|length > 0 and due_date < start_date -%}the due date {{ due_date }} is before the start date {{ start_date }}; nothing was written to Plane{%- else -%}ok{%- endif -%}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -3248,8 +3356,8 @@
       "http_method": "POST",
       "data": {
         "agent_id": "plane-agent",
-        "system": "You are the Plane agent's read step before a change of dates. You change nothing. Return a single JSON object {outcome, lines, note}, nothing else.\n\n## What you are given\n\n- `project_ref`: the project's reference.\n\n## What you do\n\nCall `plane_work_items_list` exactly once, with no arguments. When the tool answers an error, `outcome` is `failed`, `lines` is empty and `note` names the error's code and message.\n\nOtherwise `outcome` is `read`, `note` is empty, and `lines` holds one line for every item whose `naturalKey` starts with `<project_ref>/`: the item's `naturalKey`, its `startDate` and its `dueDate`, separated by single spaces. Write `-` for a date the item does not have. Copy every value exactly as the tool answered it, and leave no item of the project out.\n",
-        "user": "Read the present dates of this project's work items.\n\nInputs:\n- project_ref: {{ project_ref }}",
+        "system": "You are the Plane agent's read step before a change of dates. You change nothing. Return a single JSON object {outcome, found, key, present_start, present_due, note}, nothing else. Every member is a string.\n\n## What you are given\n\n- `project_ref`: the project's reference.\n- `item_key`: the key of the one work item whose dates are to change.\n\n## What you do\n\nCall `plane_work_items_list` exactly once, with no arguments. When the tool answers an error, `outcome` is `failed`, `note` names the error's code and message, and the other members are empty.\n\nOtherwise `outcome` is `read` and `note` is empty. `found` is the number of items whose `naturalKey` is exactly `item_key`, written in digits; a key that only begins with `item_key` does not count. When `found` is `1`, `key` is that item's `naturalKey`, and `present_start` and `present_due` are its `startDate` and `dueDate`, copied exactly as the tool answered them, with `-` for a date the item does not have. When `found` is not `1`, `key`, `present_start` and `present_due` are empty.\n",
+        "user": "Read the present dates of one work item of this project.\n\nInputs:\n- project_ref: {{ project_ref }}\n- item_key: {{ item_key }}",
         "cinatra_llm": {
           "preferredProvider": "anthropic",
           "preferredModel": "claude-sonnet-4-6"
@@ -3259,6 +3367,10 @@
         {
           "title": "project_ref",
           "type": "string"
+        },
+        {
+          "title": "item_key",
+          "type": "string"
         }
       ],
       "outputs": [
@@ -3267,7 +3379,19 @@
           "type": "string"
         },
         {
-          "title": "lines",
+          "title": "found",
+          "type": "string"
+        },
+        {
+          "title": "key",
+          "type": "string"
+        },
+        {
+          "title": "present_start",
+          "type": "string"
+        },
+        {
+          "title": "present_due",
           "type": "string"
         },
         {
@@ -3283,7 +3407,7 @@
           "tools": [
             "plane_work_items_list"
           ],
-          "description": "A model step that reads the Plane project's managed items (plane_work_items_list, a read) before a change of dates, and answers one line per item of the project: its key, start date and due date. The template steps after it pick the line of the named item. It is offered no other tool and writes nothing, so no card is shown.",
+          "description": "A model step that reads the Plane project's managed items (plane_work_items_list, a read) before a change of dates, and answers for the named item how many items carry its key, and its key, start date and due date. The template steps after it check that answer. It is offered no other tool and writes nothing, so no card is shown.",
           "packageName": "@cinatra-ai/plane-agent"
         }
       }
@@ -3344,7 +3468,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ item_key }} {{ note }} #}the work item {{ item_key|tojson }} could not be read, so nothing was written to Plane: {{ note }}",
+      "template": "{# pyagentspec-input-hint: {{ item_key }} {{ note }} #}the work item {{ item_key|tojson }} could not be read, so nothing was written to Plane: {{ note or \"no reason was given\" }}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -3389,7 +3513,22 @@
           "default": ""
         },
         {
-          "title": "lines",
+          "title": "found",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "key",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "present_start",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "present_due",
           "type": "string",
           "default": ""
         }
@@ -3405,7 +3544,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{#- pyagentspec-input-hint: {{ item_key }} {{ lines }} -#}{%- set ns = namespace(found=0, bad=false, start=\"\", due=\"\") -%}{%- for line in lines.split(\"\\n\") -%}{%- set parts = line.strip().split(\" \") -%}{%- if parts[0] == item_key -%}{%- set ns.found = ns.found + 1 -%}{%- if parts|length != 3 -%}{%- set ns.bad = true -%}{%- else -%}{%- set ns.start = parts[1] -%}{%- set ns.due = parts[2] -%}{%- for value in [ns.start, ns.due] -%}{%- if value != \"-\" -%}{%- if value|length != 10 or value[4] != \"-\" or value[7] != \"-\" %}{% set ns.bad = true %}{% endif -%}{%- for ch in value[0:4] ~ value[5:7] ~ value[8:10] %}{% if ch not in \"0123456789\" %}{% set ns.bad = true %}{% endif %}{% endfor -%}{%- endif -%}{%- endfor -%}{%- endif -%}{%- endif -%}{%- endfor -%}{%- if ns.found == 0 -%}missing{%- elif ns.found > 1 -%}several{%- elif ns.bad -%}unreadable{%- else -%}{{ ns.start }} {{ ns.due }}{%- endif -%}",
+      "template": "{#- pyagentspec-input-hint: {{ item_key }} {{ found }} {{ key }} {{ present_start }} {{ present_due }} -#}{%- set matches = found or \"\" -%}{%- set was_start = present_start or \"\" -%}{%- set was_due = present_due or \"\" -%}{%- set starty = was_start[0:4]|int -%}{%- set startm = was_start[5:7]|int -%}{%- set startd = was_start[8:10]|int -%}{%- set start_ok = was_start|length == 10 and was_start[4:5] == \"-\" and was_start[7:8] == \"-\" and (was_start[0:4] ~ was_start[5:7] ~ was_start[8:10])|reject(\"in\", \"0123456789\")|list|length == 0 and starty >= 1 and startm >= 1 and startm <= 12 and startd >= 1 and startd <= 31 and not (startm in [4, 6, 9, 11] and startd > 30) and not (startm == 2 and startd > 29) and not (startm == 2 and startd == 29 and not (starty % 400 == 0 or (starty % 4 == 0 and starty % 100 != 0))) -%}{%- set duey = was_due[0:4]|int -%}{%- set duem = was_due[5:7]|int -%}{%- set dued = was_due[8:10]|int -%}{%- set due_ok = was_due|length == 10 and was_due[4:5] == \"-\" and was_due[7:8] == \"-\" and (was_due[0:4] ~ was_due[5:7] ~ was_due[8:10])|reject(\"in\", \"0123456789\")|list|length == 0 and duey >= 1 and duem >= 1 and duem <= 12 and dued >= 1 and dued <= 31 and not (duem in [4, 6, 9, 11] and dued > 30) and not (duem == 2 and dued > 29) and not (duem == 2 and dued == 29 and not (duey % 400 == 0 or (duey % 4 == 0 and duey % 100 != 0))) -%}{%- if matches == \"0\" -%}missing{%- elif matches != \"1\" and matches|length > 0 and matches|reject(\"in\", \"0123456789\")|list|length == 0 -%}several{%- elif matches != \"1\" or key != item_key or not (was_start == \"-\" or start_ok) or not (was_due == \"-\" or due_ok) -%}unreadable{%- else -%}{{ was_start if was_start != \"-\" else \"----------\" }} {{ was_due if was_due != \"-\" else \"----------\" }}{%- endif -%}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -3451,7 +3590,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{#- pyagentspec-input-hint: {{ item_key }} {{ start_date }} {{ due_date }} {{ present }} -#}{%- if present == \"missing\" -%}no work item with the key {{ item_key|tojson }} was found in the Plane project; nothing was written to Plane{%- elif present == \"several\" -%}more than one work item with the key {{ item_key|tojson }} was found in the Plane project; nothing was written to Plane{%- elif present == \"unreadable\" or present|length == 0 -%}the present dates of the work item {{ item_key|tojson }} could not be read as dates; nothing was written to Plane{%- else -%}{%- set parts = present.split(\" \") -%}{%- set new_start = start_date -%}{%- if new_start|length == 0 and parts[0] != \"-\" %}{% set new_start = parts[0] %}{% endif -%}{%- set new_due = due_date -%}{%- if new_due|length == 0 and parts[1] != \"-\" %}{% set new_due = parts[1] %}{% endif -%}{%- if new_start|length > 0 and new_due|length > 0 and new_due < new_start -%}the due date {{ new_due }} would be before the start date {{ new_start }}; nothing was written to Plane{%- else -%}ok{%- endif -%}{%- endif -%}",
+      "template": "{#- pyagentspec-input-hint: {{ item_key }} {{ start_date }} {{ due_date }} {{ present }} -#}{%- set was_start = present[0:10] if present[0:10] != \"----------\" else \"\" -%}{%- set was_due = present[11:21] if present[11:21] != \"----------\" else \"\" -%}{%- set new_start = start_date or was_start -%}{%- set new_due = due_date or was_due -%}{%- if present == \"missing\" -%}no work item with the key {{ item_key|tojson }} was found in the Plane project; nothing was written to Plane{%- elif present == \"several\" -%}more than one work item with the key {{ item_key|tojson }} was found in the Plane project; nothing was written to Plane{%- elif present|length != 21 -%}the present dates of the work item {{ item_key|tojson }} could not be read as dates; nothing was written to Plane{%- else -%}{%- if new_start|length > 0 and new_due|length > 0 and new_due < new_start -%}the due date {{ new_due }} would be before the start date {{ new_start }}; nothing was written to Plane{%- else -%}ok{%- endif -%}{%- endif -%}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -3547,7 +3686,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{#- pyagentspec-input-hint: {{ start_date }} {{ due_date }} {{ present }} -#}{%- set parts = present.split(\" \") -%}{%- set was_start = parts[0] -%}{%- if was_start == \"-\" %}{% set was_start = \"none\" %}{% endif -%}{%- set was_due = parts[1] -%}{%- if was_due == \"-\" %}{% set was_due = \"none\" %}{% endif -%}{%- set will_start = start_date -%}{%- if will_start|length == 0 %}{% set will_start = was_start %}{% endif -%}{%- set will_due = due_date -%}{%- if will_due|length == 0 %}{% set will_due = was_due %}{% endif -%}start date: {{ was_start }} now, {{ will_start }} after the change; due date: {{ was_due }} now, {{ will_due }} after the change",
+      "template": "{#- pyagentspec-input-hint: {{ start_date }} {{ due_date }} {{ present }} -#}{%- set was_start = present[0:10] if present[0:10] != \"----------\" else \"none\" -%}{%- set was_due = present[11:21] if present[11:21] != \"----------\" else \"none\" -%}{%- set will_start = start_date or was_start -%}{%- set will_due = due_date or was_due -%}start date: {{ was_start }} now, {{ will_start }} after the change; due date: {{ was_due }} now, {{ will_due }} after the change",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -3664,8 +3803,27 @@
       },
       "inputs": [
         {
+          "title": "item",
+          "default": null
+        },
+        {
           "title": "error",
           "default": null
+        },
+        {
+          "title": "item_key",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "start_date",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "due_date",
+          "type": "string",
+          "default": ""
         }
       ],
       "outputs": [
@@ -3679,7 +3837,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ error }} #}{% if error %}failed{% else %}rescheduled{% endif %}",
+      "template": "{# pyagentspec-input-hint: {{ item }} {{ error }} {{ item_key }} {{ start_date }} {{ due_date }} #}{%- set moved = not (error or error is mapping) and item is mapping and \"naturalKey\" in item and item[\"naturalKey\"] == item_key and (not start_date or (\"startDate\" in item and item[\"startDate\"] == start_date)) and (not due_date or (\"dueDate\" in item and item[\"dueDate\"] == due_date)) -%}{% if moved %}rescheduled{% else %}failed{% endif %}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -3694,11 +3852,12 @@
       },
       "inputs": [
         {
-          "title": "item",
-          "default": null
+          "title": "verdict",
+          "type": "string",
+          "default": ""
         },
         {
-          "title": "error",
+          "title": "item",
           "default": null
         }
       ],
@@ -3713,7 +3872,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ item }} {{ error }} #}{% if item and not error %}{{ [item]|tojson }}{% else %}[]{% endif %}",
+      "template": "{# pyagentspec-input-hint: {{ verdict }} {{ item }} #}{% if verdict == \"rescheduled\" %}{{ [item]|tojson }}{% else %}[]{% endif %}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -3727,6 +3886,11 @@
         }
       },
       "inputs": [
+        {
+          "title": "verdict",
+          "type": "string",
+          "default": ""
+        },
         {
           "title": "error",
           "default": null
@@ -3752,7 +3916,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ error }} {{ item }} {{ item_key }} #}{% if error %}the dates of the work item {{ item_key|tojson }} were not moved: {{ error.code }}: {{ error.message }}{% else %}the work item {{ item_key|tojson }} now has the start date {{ item.startDate or \"none\" }} and the due date {{ item.dueDate or \"none\" }}{% endif %}",
+      "template": "{# pyagentspec-input-hint: {{ verdict }} {{ error }} {{ item }} {{ item_key }} #}{% if verdict == \"rescheduled\" %}the work item {{ item_key|tojson }} now has the start date {{ item[\"startDate\"] if \"startDate\" in item and item[\"startDate\"] else \"none\" }} and the due date {{ item[\"dueDate\"] if \"dueDate\" in item and item[\"dueDate\"] else \"none\" }}{% else %}the result of moving the dates of the work item {{ item_key|tojson }} is unknown; look at it in Plane{% if error is mapping and \"code\" in error %}: {{ error[\"code\"] }}: {{ error[\"message\"] if \"message\" in error else \"no reason was given\" }}{% endif %}{% endif %}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },

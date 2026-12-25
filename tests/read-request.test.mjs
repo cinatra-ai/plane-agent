@@ -33,9 +33,12 @@ function reachableFrom(first) {
 // --- an evaluator for the template nodes of this flow -----------------------
 // The check and the refusal are template nodes, so what they do is what the
 // template text computes. This evaluates the constructs these templates use
-// (set, for, if/elif/else, inline if, `|length`, `|tojson`, `|int`, slices,
-// `~`, `not`, `and`, `or`, `not in`, namespace, startswith, split, strip) and
-// refuses any other filter, so a template that grows one fails loudly here.
+// (set, for, if/elif/else, inline if, `|length`, `|tojson`, `|int` on a slice,
+// `|reject("in", x)|list|length`, `~`, `not`, `and`, `or`, `in`, `not in`,
+// `is mapping`) and fails on any other filter or test.
+const isIn = (needle, hay) => (Array.isArray(hay) || typeof hay === "string" ? hay.includes(needle) : Object.hasOwn(hay, needle));
+const isMapping = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
 function renderTemplate(source, vars) {
   const tokens = [];
   const re = /\{#[\s\S]*?#\}|\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\}/g;
@@ -60,22 +63,21 @@ function renderTemplate(source, vars) {
     let js = expr.trim();
     const inline = /^([\s\S]+?)\s+if\s+([\s\S]+?)\s+else\s+([\s\S]+)$/.exec(js);
     if (inline) return `((${toJs(inline[2])}) ? (${toJs(inline[1])}) : (${toJs(inline[3])}))`;
-    js = js.replace(/^namespace\(([\s\S]*)\)$/, (_, kwargs) => "({" + kwargs.replace(/(\w+)=(?!=)/g, "$1:") + "})");
-    js = js.replace(/(\w+)\|reject\("in", (\w+)\)\|list\|length/g, "[...$1].filter((c) => !$2.includes(c)).length");
+    js = js.replace(/(\([^()]*\)|\w+)\|reject\("in", (\w+|"[^"]*")\)\|list\|length/g, "[...$1].filter((c) => !$2.includes(c)).length");
     js = js.replace(/\[(\w+)\]\|tojson/g, "JSON.stringify([$1])");
     js = js.replace(/([\w.]+)\|length/g, "$1.length").replace(/([\w.]+)\|tojson/g, "JSON.stringify($1)");
     js = js.replace(/([\w.]+)\[([\w.]*):([\w.]*)\]/g, (_, name, a, b) => `${name}.slice(${a || 0}${b ? `, ${b}` : ""})`);
-    js = js.replace(/([\w.]+\.slice\([^()]*\))\|int/g, "Number($1)");
-    js = js.replace(/(\w+)\s+not in\s+(\w+|"[^"]*")/g, "!$2.includes($1)");
-    // operators and method names, outside the string literals only
+    js = js.replace(/([\w.]+\.slice\([^()]*\))\|int/g, "(Number($1) || 0)");
+    js = js.replace(/("[^"]*"|\w+)\s+(not\s+)?in\s+(\[[^\]]*\]|"[^"]*"|\w+)/g, (_, needle, negated, hay) => `${negated ? "!" : ""}isIn(${needle}, ${hay})`);
+    js = js.replace(/(\w+)\s+is mapping\b/g, "isMapping($1)");
+    // operators, outside the string literals only
     js = js.split(/("(?:[^"\\]|\\.)*")/).map((part, index) => (index % 2 === 1 ? part : part
       .replace(/\bnot\s+/g, "!").replace(/\band\b/g, "&&").replace(/\bor\b/g, "||")
-      .replace(/~/g, "+").replace(/==/g, "===").replace(/!=/g, "!==")
-      .replace(/\.startswith\(/g, ".startsWith(").replace(/\.strip\(\)/g, ".trim()"))).join("");
+      .replace(/~/g, "+").replace(/==/g, "===").replace(/!=/g, "!=="))).join("");
     if (/(?<!\|)\|(?!\|)/.test(js.replace(/"(?:[^"\\]|\\.)*"/g, '""'))) throw new Error(`unsupported template construct: ${expr}`);
     return js;
   };
-  const scope = { ...vars };
+  const scope = { isIn, isMapping, ...vars };
   const evaluate = (expr) => new Function("scope", `with (scope) { return (${toJs(expr)}); }`)(scope);
   let out = "";
   // run the token list, with if/for blocks handled by recursion over matching tags
@@ -296,10 +298,14 @@ test("the read step names exactly the placeholders it declares as inputs", () =>
 
 // --- the reschedule road: the check, the read and the date check before the card ----
 
-// What the flow does with one reschedule request. `lines`, `outcome` and `note`
-// stand for the answer of the model step; every other step is rendered from the
-// flow's own template.
-function reschedule({ item_key = "acme/build", start_date = "", due_date = "", lines = "acme/build 2026-05-01 2026-05-10", outcome = "read", note = "" }) {
+// What the read step answers for one item that was found once.
+const FOUND = { outcome: "read", found: "1", key: "acme/build", present_start: "2026-05-01", present_due: "2026-05-10", note: "" };
+
+// What the flow does with one reschedule request. The members of FOUND stand for
+// the answer of the model step; every other step is rendered from the flow's own
+// template. A member the answer lacks is null, as the pinned runtime hands it on.
+function reschedule({ item_key = "acme/build", start_date = "", due_date = "", ...read }) {
+  const { outcome, found, key, present_start, present_due, note } = { ...FOUND, ...read };
   const project_ref = "acme";
   const checked = renderTemplate(nodes.reschedule_check.template, { project_ref, item_key, start_date, due_date });
   if ((nodes.reschedule_gate.mapping[checked] ?? "default") !== "ok") {
@@ -312,7 +318,7 @@ function reschedule({ item_key = "acme/build", start_date = "", due_date = "", l
       summary: renderTemplate(nodes.reschedule_unread.template, { item_key, note }),
     };
   }
-  const present = renderTemplate(nodes.reschedule_present.template, { item_key, lines });
+  const present = renderTemplate(nodes.reschedule_present.template, { item_key, found, key, present_start, present_due });
   const planned = renderTemplate(nodes.reschedule_plan.template, { item_key, start_date, due_date, present });
   if ((nodes.reschedule_plan_gate.mapping[planned] ?? "default") !== "ok") {
     return { road: "dates", summary: renderTemplate(nodes.reschedule_plan_refused.template, { reason: planned }) };
@@ -325,9 +331,14 @@ function reschedule({ item_key = "acme/build", start_date = "", due_date = "", l
 }
 
 const notADate = (name, value) => `${name} "${value}" is not a date in the form YYYY-MM-DD; nothing was written to Plane`;
+const unreadable = {
+  road: "dates",
+  summary: 'the present dates of the work item "acme/build" could not be read as dates; nothing was written to Plane',
+};
+const NO_DAY = ["2027-02-29", "2100-02-29", "2026-02-30", "2026-13-40", "2026-00-10", "2026-01-00", "2026-01-32", "2026-04-31", "0000-01-01", "2026-5-01", "2026-05-1x"];
 
 test("a day that is not in the calendar is refused before the read, for each of the two dates", () => {
-  for (const day of ["2027-02-29", "2100-02-29", "2026-13-40", "2026-00-10", "2026-01-00", "2026-01-32", "2026-04-31", "0000-01-01", "2026-5-01", "2026-05-1x"]) {
+  for (const day of NO_DAY) {
     for (const name of ["start_date", "due_date"]) {
       const result = reschedule({ [name]: day });
       assert.equal(result.road, "check", `${name} ${day}`);
@@ -336,11 +347,20 @@ test("a day that is not in the calendar is refused before the read, for each of 
   }
 });
 
-test("a leap day and the last day of a month pass as dates", () => {
+test("a leap day and the last day of a month pass as dates, given and present", () => {
   for (const day of ["2028-02-29", "2000-02-29", "2027-02-28", "2026-04-30", "2026-12-31"]) {
-    const result = reschedule({ start_date: day, due_date: day, lines: "acme/build - -" });
+    const result = reschedule({ start_date: day, due_date: day, present_start: "-", present_due: "-" });
     assert.equal(result.road, "card", day);
     assert.deepEqual(result.item, { naturalKey: "acme/build", startDate: day, dueDate: day });
+    assert.equal(reschedule({ due_date: "2099-01-01", present_start: day, present_due: day }).road, "card", day);
+  }
+});
+
+test("a present date that is no calendar date ends refused before the card", () => {
+  for (const value of [...NO_DAY, "2026-05-01T00:00:00Z", "none", "", null]) {
+    for (const name of ["present_start", "present_due"]) {
+      assert.deepEqual(reschedule({ due_date: "2099-01-01", [name]: value }), unreadable, `${name} ${value}`);
+    }
   }
 });
 
@@ -380,64 +400,89 @@ test("the card shows each date as it is and as it will be, and holds only the gi
     item: { naturalKey: "acme/build", startDate: "2026-06-01", dueDate: "2026-06-09" },
   });
   assert.equal(
-    reschedule({ start_date: "2026-06-01", lines: "acme/build - -" }).dates,
+    reschedule({ start_date: "2026-06-01", present_start: "-", present_due: "-" }).dates,
     "start date: none now, 2026-06-01 after the change; due date: none now, none after the change",
   );
 });
 
-test("the line of the named key is picked, never a line whose key only begins with it", () => {
-  const lines = "acme/build-2 2026-01-01 2026-01-02\nacme/build 2026-05-01 2026-05-10\r\nacme/buil 2027-01-01 2027-01-02";
-  const result = reschedule({ due_date: "2026-05-20", lines });
-  assert.equal(result.road, "card");
-  assert.match(result.dates, /^start date: 2026-05-01 now/);
+test("an answer for another key than the asked one ends refused before the card", () => {
+  for (const key of ["acme/build-2", "acme/buil", "", null]) {
+    assert.deepEqual(reschedule({ due_date: "2026-05-20", key }), unreadable, `${key}`);
+  }
 });
 
-test("an item that is not found, found twice or read without dates ends refused before the card", () => {
+test("an item that is not found, found twice or without a readable count ends refused before the card", () => {
   const given = { due_date: "2026-05-20" };
-  for (const lines of ["", "acme/build-2 2026-01-01 2026-01-02"]) {
-    assert.deepEqual(reschedule({ ...given, lines }), {
+  assert.deepEqual(reschedule({ ...given, found: "0", key: "", present_start: "", present_due: "" }), {
+    road: "dates",
+    summary: 'no work item with the key "acme/build" was found in the Plane project; nothing was written to Plane',
+  });
+  for (const found of ["2", "12"]) {
+    assert.deepEqual(reschedule({ ...given, found }), {
       road: "dates",
-      summary: 'no work item with the key "acme/build" was found in the Plane project; nothing was written to Plane',
+      summary: 'more than one work item with the key "acme/build" was found in the Plane project; nothing was written to Plane',
     });
   }
-  assert.deepEqual(reschedule({ ...given, lines: "acme/build - -\nacme/build - -" }), {
-    road: "dates",
-    summary: 'more than one work item with the key "acme/build" was found in the Plane project; nothing was written to Plane',
-  });
-  for (const lines of ["acme/build", "acme/build 2026-05-01", "acme/build null null", "acme/build 2026-05-01T00:00:00Z -"]) {
-    assert.deepEqual(reschedule({ ...given, lines }), {
-      road: "dates",
-      summary: 'the present dates of the work item "acme/build" could not be read as dates; nothing was written to Plane',
-    }, lines);
-  }
+  for (const found of ["", "one", "1 ", null]) assert.deepEqual(reschedule({ ...given, found }), unreadable, `${found}`);
 });
 
 test("a read that failed ends failed before the card, with the read's error", () => {
-  for (const outcome of ["failed", "", "Read"]) {
+  for (const outcome of ["failed", "", "Read", null]) {
     assert.deepEqual(reschedule({ due_date: "2026-05-20", outcome, note: "transport: Plane is down" }), {
       road: "read",
       outcome: "failed",
       summary: 'the work item "acme/build" could not be read, so nothing was written to Plane: transport: Plane is down',
     });
   }
+  assert.equal(
+    reschedule({ due_date: "2026-05-20", outcome: null, note: null }).summary,
+    'the work item "acme/build" could not be read, so nothing was written to Plane: no reason was given',
+  );
 });
 
-test("the changed item is answered as the items, and an error gives none", () => {
-  const item = { naturalKey: "acme/build", startDate: "2026-05-01", dueDate: "2026-05-20" };
-  const error = { code: "conflict", message: "changed meanwhile" };
-  assert.deepEqual(JSON.parse(renderTemplate(nodes.reschedule_items.template, { item, error: null })), [item]);
-  assert.equal(renderTemplate(nodes.reschedule_items.template, { item: null, error }), "[]");
-  assert.equal(renderTemplate(nodes.reschedule_items.template, { item: null, error: null }), "[]");
-  assert.equal(renderTemplate(nodes.reschedule_outcome.template, { error: null }), "rescheduled");
-  assert.equal(renderTemplate(nodes.reschedule_outcome.template, { error }), "failed");
+// What the flow answers after the update step, from what that step read.
+function moved({ item = null, error = null, start_date = "", due_date = "2026-05-20" }) {
+  const item_key = "acme/build";
+  const verdict = renderTemplate(nodes.reschedule_outcome.template, { item, error, item_key, start_date, due_date });
+  return {
+    verdict,
+    items: renderTemplate(nodes.reschedule_items.template, { verdict, item }),
+    summary: renderTemplate(nodes.reschedule_summary.template, { verdict, error, item, item_key }),
+  };
+}
+
+const ITEM = { naturalKey: "acme/build", startDate: "2026-05-01", dueDate: "2026-05-20" };
+const UNKNOWN = 'the result of moving the dates of the work item "acme/build" is unknown; look at it in Plane';
+
+test("an item with the key and the asked dates is answered as rescheduled", () => {
+  for (const asked of [{}, { start_date: "2026-05-01" }, { start_date: "2026-05-01", due_date: "" }]) {
+    const result = moved({ item: ITEM, ...asked });
+    assert.equal(result.verdict, "rescheduled");
+    assert.deepEqual(JSON.parse(result.items), [ITEM]);
+    assert.equal(result.summary, 'the work item "acme/build" now has the start date 2026-05-01 and the due date 2026-05-20');
+  }
   assert.equal(
-    renderTemplate(nodes.reschedule_summary.template, { item, error: null, item_key: "acme/build" }),
-    'the work item "acme/build" now has the start date 2026-05-01 and the due date 2026-05-20',
+    moved({ item: { naturalKey: "acme/build", startDate: null, dueDate: "2026-05-20" } }).summary,
+    'the work item "acme/build" now has the start date none and the due date 2026-05-20',
   );
-  assert.equal(
-    renderTemplate(nodes.reschedule_summary.template, { item: null, error, item_key: "acme/build" }),
-    'the dates of the work item "acme/build" were not moved: conflict: changed meanwhile',
-  );
+});
+
+test("an answer without that item is a failure whose result is unknown", () => {
+  for (const item of [null, "done", [ITEM], {}, { ...ITEM, naturalKey: "acme/build-2" }, { ...ITEM, dueDate: "2026-05-10" }, { naturalKey: "acme/build" }]) {
+    assert.deepEqual(moved({ item }), { verdict: "failed", items: "[]", summary: UNKNOWN }, JSON.stringify(item));
+  }
+  assert.equal(moved({ item: ITEM, start_date: "2026-05-02" }).verdict, "failed");
+});
+
+test("an error is a failure whose result is unknown, with the error's code and message", () => {
+  assert.deepEqual(moved({ error: {} }), { verdict: "failed", items: "[]", summary: UNKNOWN });
+  assert.deepEqual(moved({ item: ITEM, error: { code: "conflict", message: "changed meanwhile" } }), {
+    verdict: "failed",
+    items: "[]",
+    summary: `${UNKNOWN}: conflict: changed meanwhile`,
+  });
+  assert.equal(moved({ error: { code: "write_verification" } }).summary, `${UNKNOWN}: write_verification: no reason was given`);
+  assert.equal(moved({ item: ITEM, error: "boom" }).verdict, "failed");
 });
 
 test("the publish step names exactly the values it declares as inputs", () => {
