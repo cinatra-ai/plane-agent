@@ -35,9 +35,11 @@ function reachableFrom(first) {
 // template text computes. This evaluates the constructs these templates use
 // (set, for, if/elif/else, inline if, `|length`, `|tojson`, `|int` on a slice,
 // `|reject("in", x)|list|length`, `~`, `not`, `and`, `or`, `in`, `not in`,
-// `is mapping`) and fails on any other filter or test.
+// `|trim`, `is mapping`, `is string`, `is boolean`) and fails on any other filter or test.
 const isIn = (needle, hay) => (Array.isArray(hay) || typeof hay === "string" ? hay.includes(needle) : Object.hasOwn(hay, needle));
 const isMapping = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const isString = (value) => typeof value === "string";
+const isBoolean = (value) => typeof value === "boolean";
 
 function renderTemplate(source, vars) {
   const tokens = [];
@@ -65,6 +67,8 @@ function renderTemplate(source, vars) {
     if (inline) return `((${toJs(inline[2])}) ? (${toJs(inline[1])}) : (${toJs(inline[3])}))`;
     js = js.replace(/(\([^()]*\)|\w+)\|reject\("in", (\w+|"[^"]*")\)\|list\|length/g, "[...$1].filter((c) => !$2.includes(c)).length");
     js = js.replace(/\[(\w+)\]\|tojson/g, "JSON.stringify([$1])");
+    js = js.replace(/(\w+(?:\["\w+"\])?)\|trim\|length/g, "$1.trim().length");
+    js = js.replace(/(\w+(?:\["\w+"\])?) is string\b/g, "isString($1)").replace(/(\w+) is boolean\b/g, "isBoolean($1)");
     js = js.replace(/([\w.]+)\|length/g, "$1.length").replace(/([\w.]+)\|tojson/g, "JSON.stringify($1)");
     js = js.replace(/([\w.]+)\[([\w.]*):([\w.]*)\]/g, (_, name, a, b) => `${name}.slice(${a || 0}${b ? `, ${b}` : ""})`);
     js = js.replace(/([\w.]+\.slice\([^()]*\))\|int/g, "(Number($1) || 0)");
@@ -77,7 +81,7 @@ function renderTemplate(source, vars) {
     if (/(?<!\|)\|(?!\|)/.test(js.replace(/"(?:[^"\\]|\\.)*"/g, '""'))) throw new Error(`unsupported template construct: ${expr}`);
     return js;
   };
-  const scope = { isIn, isMapping, ...vars };
+  const scope = { isIn, isMapping, isString, isBoolean, ...vars };
   const evaluate = (expr) => new Function("scope", `with (scope) { return (${toJs(expr)}); }`)(scope);
   let out = "";
   // run the token list, with if/for blocks handled by recursion over matching tags
@@ -87,7 +91,7 @@ function renderTemplate(source, vars) {
       const t = tokens[i];
       if (t.kind === "text") { out += t.value; i += 1; continue; }
       if (t.kind === "comment") { i += 1; continue; }
-      if (t.kind === "output") { out += String(evaluate(inner(t.raw))); i += 1; continue; }
+      if (t.kind === "output") { const value = evaluate(inner(t.raw)); out += value === null || value === undefined ? "None" : String(value); i += 1; continue; }
       const tag = inner(t.raw);
       const open = tag.split(/\s+/)[0];
       if (open === "set") {
@@ -186,8 +190,8 @@ test("the check lets a valid project reference through to the read step", () => 
 
 test("the check refuses an empty or invalid project reference before anything is read", () => {
   const invalid = [
-    ["", /is empty or holds/],
-    [" ", /is empty or holds/],
+    ["", /^no project reference is named;/],
+    [" ", /^no project reference is named;/],
     ["a b", /is empty or holds/],
     ["a/b", /is empty or holds/],
     ["a!", /is empty or holds/],
@@ -198,7 +202,7 @@ test("the check refuses an empty or invalid project reference before anything is
   for (const [ref, reason] of invalid) {
     const route = routeOf(ref);
     assert.notEqual(route.checked, "ok", `${JSON.stringify(ref)} must not pass the check`);
-    assert.match(route.checked, /^the project reference /);
+    assert.match(route.checked, /^(the|no) project reference /);
     assert.match(route.checked, reason);
     assert.match(route.checked, /nothing was read from Plane/);
     assert.equal(route.branch, "default");
@@ -549,4 +553,127 @@ test("the publish step names exactly the values it declares as inputs", () => {
   const used = new Set([...JSON.stringify({ url: step.url, data: step.data }).matchAll(/\{\{\s*(\w+)\s*\}\}/g)]
     .map((m) => m[1]).filter((name) => !/^[A-Z_][A-Z0-9_]*$/.test(name)));
   assert.deepEqual([...used].sort(), step.inputs.map((i) => i.title).sort());
+});
+
+// One rule for "there is a value": not absent, not null, not blank, of the expected kind.
+const NO_TEXT = [undefined, null, "", "  "];
+const without = (object, key, value) => {
+  const copy = { ...object, [key]: value };
+  if (value === undefined) delete copy[key];
+  return copy;
+};
+
+test("a comment counts only on an id that is a text", () => {
+  for (const id of [...NO_TEXT, 7, false]) {
+    const answer = { naturalKey: "acme/build", comment: without({ id: "c-1" }, "id", id) };
+    assert.deepEqual(commented(answer), { verdict: "failed", summary: NOT_COMMENTED }, JSON.stringify(id));
+  }
+  for (const comment of NO_TEXT) assert.equal(commented({ naturalKey: "acme/build", comment }).verdict, "failed", JSON.stringify(comment));
+});
+
+test("an answer value that is absent, null or blank never confirms a write", () => {
+  for (const value of NO_TEXT) {
+    const label = JSON.stringify(value);
+    assert.equal(commented(without(COMMENT, "naturalKey", value)).verdict, "failed", label);
+    assert.equal(closed({ item: without(CLOSED, "naturalKey", value) }).verdict, "failed", label);
+    assert.equal(closed({ item: without(CLOSED, "status", value) }).verdict, "failed", label);
+    assert.equal(moved({ item: without(ITEM, "naturalKey", value) }).verdict, "failed", label);
+    assert.equal(moved({ item: without(ITEM, "dueDate", value) }).verdict, "failed", label);
+    assert.equal(moved({ item: without(ITEM, "startDate", value), start_date: "2026-05-01", due_date: "" }).verdict, "failed", label);
+  }
+});
+
+test("an error field that is null or empty is no error", () => {
+  for (const error of [null, ""]) {
+    assert.equal(commented({ ...COMMENT, error }).verdict, "commented", JSON.stringify(error));
+    assert.equal(closed({ item: CLOSED, error }).verdict, "closed", JSON.stringify(error));
+    assert.equal(moved({ item: ITEM, error }).verdict, "rescheduled", JSON.stringify(error));
+  }
+});
+
+test("a failed write never prints an error code or message that is not there", () => {
+  for (const value of NO_TEXT) {
+    const noMessage = without({ code: "conflict" }, "message", value);
+    const noCode = without({ message: "busy" }, "code", value);
+    for (const [run, plain] of [[commented, NOT_COMMENTED], [closed, NOT_CLOSED], [moved, UNKNOWN]]) {
+      assert.equal(run({ error: noMessage }).summary, `${plain}: conflict: no reason was given`, JSON.stringify(value));
+      assert.equal(run({ error: noCode }).summary, plain, JSON.stringify(value));
+    }
+  }
+});
+
+test("a failed read without a note says that no reason was given", () => {
+  for (const note of NO_TEXT) {
+    assert.equal(
+      renderTemplate(nodes.reschedule_unread.template, { item_key: "acme/build", note: note ?? null }),
+      'the work item "acme/build" could not be read, so nothing was written to Plane: no reason was given',
+      JSON.stringify(note),
+    );
+  }
+});
+
+test("a count, key or present date that is not there is refused before the card", () => {
+  const read = { item_key: "acme/build", found: "1", key: "acme/build", present_start: "2026-05-01", present_due: "-" };
+  for (const value of NO_TEXT) {
+    for (const name of ["found", "key", "present_start", "present_due"]) {
+      const present = renderTemplate(nodes.reschedule_present.template, { ...read, [name]: value ?? null });
+      assert.equal(present, "unreadable", `${name} ${JSON.stringify(value)}`);
+    }
+  }
+});
+
+test("a blank date is not given: nothing is sent, shown or said for it", () => {
+  for (const blank of ["", "  "]) {
+    const present = "2026-05-01 2026-05-10";
+    const dates = { start_date: blank, due_date: "2026-05-20" };
+    assert.equal(renderTemplate(nodes.reschedule_check.template, { project_ref: "acme", item_key: "acme/build", ...dates }), "ok");
+    assert.equal(renderTemplate(nodes.reschedule_plan.template, { item_key: "acme/build", present, ...dates }), "ok");
+    assert.equal(renderTemplate(nodes.reschedule_json.template, { item_key: "acme/build", ...dates }), '{"naturalKey": "acme/build", "dueDate": "2026-05-20"}');
+    assert.equal(
+      renderTemplate(nodes.reschedule_dates.template, { present, ...dates }),
+      "start date: 2026-05-01 now, 2026-05-01 after the change; due date: 2026-05-10 now, 2026-05-20 after the change",
+    );
+    assert.equal(moved({ item: { naturalKey: "acme/build", dueDate: "2026-05-20" }, ...dates }).summary, 'the work item "acme/build" now has the due date 2026-05-20');
+  }
+});
+
+test("a blank input is named as not named and never quoted", () => {
+  const good = { project_ref: "acme", item_key: "acme/build", comment: "x", close_as: "done", start_date: "2026-05-01", due_date: "" };
+  const render = (node, vars) => renderTemplate(nodes[node].template, { ...good, ...vars });
+  for (const blank of ["", "  "]) {
+    for (const node of ["comment_check", "close_check", "reschedule_check"]) {
+      assert.equal(render(node, { project_ref: blank }), "no project reference is named; nothing was written to Plane", node);
+      assert.equal(render(node, { item_key: blank }), "no work item key is named; nothing was written to Plane", node);
+    }
+    assert.equal(render("read_check", { project_ref: blank }), "no project reference is named; nothing was read from Plane");
+    assert.equal(render("comment_check", { comment: blank }), "the comment is empty; nothing was written to Plane");
+    assert.equal(render("close_check", { close_as: blank }), "close_as is not named; it is done or cancelled; nothing was written to Plane");
+    assert.equal(render("reschedule_check", { start_date: blank, due_date: blank }), "neither start_date nor due_date is given; nothing was written to Plane");
+    assert.equal(render("refuse_summary", { request: blank }), "the request is not named; it is one of set_up, read, comment, reschedule or close; nothing was written to Plane");
+  }
+});
+
+test("a set-up prompt names a missing value of another step as not named", () => {
+  for (const value of NO_TEXT) {
+    const report = renderTemplate(nodes.report.data.user, { project_ref: "acme", status: value ?? null, note: value ?? null });
+    assert.ok(report.endsWith("- status: not named\n- note: not named"), report);
+    const plan = renderTemplate(nodes.plan_next.data.user, {
+      template_text: value ?? null, truncated: value ?? null, project_ref: "acme", anchor_date: "2026-05-01",
+      assignees: "", template_artifact_id: "t1", project_manager: "",
+    });
+    assert.ok(plan.includes("- template_text: not named\n- truncated: not named\n"), plan);
+  }
+  assert.ok(renderTemplate(nodes.report.data.user, { project_ref: "acme", status: "stop", note: "n" }).endsWith("- status: stop\n- note: n"));
+});
+
+test("a create step's answer without an item reaches neither the card nor the create call", () => {
+  const route = (next, item_json) => nodes.next_branch.mapping[renderTemplate(nodes.next_check.template, { next, item_json })] ?? "default";
+  for (const value of NO_TEXT) assert.equal(route("create", value ?? null), "default", JSON.stringify(value));
+  assert.equal(route("create", '{"naturalKey":"acme/build"}'), "create");
+  for (const next of ["done", "stop", "failed", ...NO_TEXT]) assert.equal(route(next ?? null, "{}"), "default", JSON.stringify(next));
+  assert.deepEqual(toStep("plan_next"), ["next_check"]);
+  assert.deepEqual(toStep("next_check"), ["next_branch"]);
+  const feeds = flow.data_flow_connections.filter((e) => ["next_check", "next_branch"].includes(e.destination_node.$component_ref))
+    .map((e) => `${e.destination_node.$component_ref}.${e.destination_input} from ${e.source_node.$component_ref}.${e.source_output}`).sort();
+  assert.deepEqual(feeds, ["next_branch.next from next_check.output", "next_check.item_json from plan_next.item_json", "next_check.next from plan_next.next"]);
 });

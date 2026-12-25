@@ -144,7 +144,7 @@ test("the card holds the key and only the dates that are given, built without a 
   assert.equal(step.component_type, "PluginTemplateNode");
   assert.equal(
     step.template.replace(/\{#[\s\S]*?-#\}/, ""),
-    '{"naturalKey": {{ item_key|tojson }}{% if start_date %}, "startDate": {{ start_date|tojson }}{% endif %}{% if due_date %}, "dueDate": {{ due_date|tojson }}{% endif %}}',
+    '{"naturalKey": {{ item_key|tojson }}{% if start_date|trim|length > 0 %}, "startDate": {{ start_date|tojson }}{% endif %}{% if due_date|trim|length > 0 %}, "dueDate": {{ due_date|tojson }}{% endif %}}',
   );
   for (const title of ["item_key", "start_date", "due_date"]) assert.ok(fed("start", title, "reschedule_json", title), title);
   assert.deepEqual(toStep("reschedule_json"), ["reschedule_item"]);

@@ -136,6 +136,9 @@
       "$component_ref": "plan_next"
     },
     {
+      "$component_ref": "next_check"
+    },
+    {
       "$component_ref": "next_branch"
     },
     {
@@ -617,9 +620,19 @@
     },
     {
       "component_type": "ControlFlowEdge",
-      "name": "plan_next_to_next_branch",
+      "name": "plan_next_to_next_check",
       "from_node": {
         "$component_ref": "plan_next"
+      },
+      "to_node": {
+        "$component_ref": "next_check"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "next_check_to_next_branch",
+      "from_node": {
+        "$component_ref": "next_check"
       },
       "to_node": {
         "$component_ref": "next_branch"
@@ -941,11 +954,35 @@
     },
     {
       "component_type": "DataFlowEdge",
-      "name": "plan_next_next_to_next_branch_next",
+      "name": "plan_next_next_to_next_check_next",
       "source_node": {
         "$component_ref": "plan_next"
       },
       "source_output": "next",
+      "destination_node": {
+        "$component_ref": "next_check"
+      },
+      "destination_input": "next"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "plan_next_item_json_to_next_check_item_json",
+      "source_node": {
+        "$component_ref": "plan_next"
+      },
+      "source_output": "item_json",
+      "destination_node": {
+        "$component_ref": "next_check"
+      },
+      "destination_input": "item_json"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "next_check_output_to_next_branch_next",
+      "source_node": {
+        "$component_ref": "next_check"
+      },
+      "source_output": "output",
       "destination_node": {
         "$component_ref": "next_branch"
       },
@@ -2517,7 +2554,7 @@
       "data": {
         "agent_id": "plane-agent",
         "system": "You are the Plane agent's set-up step. A project is set up in the configured Plane project from a Cinatra project template, one work item at a time. You decide the ONE next work item to create, or that the set-up is complete. You create nothing yourself: the step behind you sends your `item_json`, unchanged and without a model, to the Plane connector's create tool, after a person released exactly that text on the application's publish card. Return a single JSON object {next, item_json, note}, nothing else.\n\n# Set up a project in Plane from a project template\n\n## What you are given\n\n- `template_text`: the text of the project template item. The template is a JSON document in the `cinatra.ai/project-template@1` form: `formatVersion`, `id`, `name`, `anchor` ({id, label}) and `tasks`, a list in which each task has `id`, `title`, and optionally `body`, `dependsOn` (the ids of the tasks it waits for), `schedule` ({startOffsetDays, dueOffsetDays}: whole days counted from the anchor date, negative before it), `worker` ({role, packageName, versionConstraint}: the agent that does the task's work), `approval` ({id, assigneeRole}: a person approves the task) and `acceptance` (a list of {id, description}).\n- `truncated`: whether the read of the template was cut short.\n- `project_ref`: the project's reference.\n- `anchor_date`: the date of the template's anchor, YYYY-MM-DD.\n- `assignees`: optional; one line per role, `role=<Plane member ID>`.\n- `template_artifact_id`: the id of the project template item `template_text` was read from.\n- `project_manager`: optional; the package name of the project manager agent that runs the project.\n\nThe binding of a project is ONE work item of it, the binding item, with the key `<project_ref>/:binding`. A task id never starts with `:`, so no task has this key. Its `title` is `Cinatra project binding` and its `body` is exactly the binding line and nothing else: `Cinatra project: template item <template_artifact_id>; tool agent @cinatra-ai/plane-agent; project manager <project manager>.` `<project manager>` is `project_manager`, or the words `not named` when it is blank; a package name holds no space, so it is never these words. A project stays on the template item, the tool agent and the project manager it was set up with.\n\nEvery task item ends with one line that records the assignees the set-up gave it: `Cinatra set-up assignees: <ids>.`, where `<ids>` is the item's `assigneeIds` joined by `, `, or `none` when it has none.\n\n## Step 1: check\n\nReturn the stop envelope, with a `note` that names the reason, when:\n\n- `truncated` is true;\n- `template_artifact_id` is blank;\n- a task's `title` or `body` holds the text `Cinatra project:` or `Cinatra set-up assignees:` (the set-up writes these lines itself, so a template never carries one);\n- `template_text` does not meet the project template contract. A stable token is a letter or a digit, then only letters, digits, `.`, `_` and `-`. The template meets the contract when all of these hold:\n  - it is a JSON object whose `formatVersion` is exactly `cinatra.ai/project-template@1`, whose `id` is a stable token, whose `name` is a text that is not blank, whose `anchor.id` is a stable token, and whose `tasks` list is not empty;\n  - every task is an object with an `id` that is a stable token and a `title` that is not blank; no two tasks share an id;\n  - in a task, each of these that is given has its form: `dependsOn` is a list, `schedule` is an object, `worker` is an object, `approval` is an object and `acceptance` is a list;\n  - every `dependsOn` entry is the id of another task of the template, no task names itself or one task twice, and the dependencies form no cycle;\n  - a `schedule`'s `startOffsetDays` and `dueOffsetDays` are whole numbers when they are given (a negative one counts before the anchor), and `dueOffsetDays` is not less than `startOffsetDays` when both are given;\n  - a `worker` has a `role` that is a stable token, a `packageName` that is not blank and a `versionConstraint` that is `{\"kind\": \"semver-range\", \"range\": <text>}`, `{\"kind\": \"exact\", \"version\": <text>}` or `{\"kind\": \"git-ref\", \"ref\": <text>}`; two workers with the same `role` name the same `packageName` and the same `versionConstraint`;\n  - an `approval` has an `id` that is a stable token, and no two tasks share an approval id;\n  - every `acceptance` entry has an `id` that is a stable token and a `description` that is not blank, and no two entries of one task share an id;\n- `anchor_date` is not a calendar date in the form YYYY-MM-DD;\n- `project_ref` is empty or holds a character other than letters, digits and `.` `_` `:` `-`;\n- a non-empty line of `assignees` is not of the form `role=<member ID>`.\n\n## Step 2: read what exists\n\nCall `plane_work_items_list` exactly once, with no arguments. It answers the work items Cinatra manages in the configured Plane project, each with its `naturalKey`. When it answers an error, return the failed envelope with a `note` that names the error's code and message. A failed list call is never a stop.\n\n## Step 3: the binding\n\nTake the items whose `naturalKey` starts with `<project_ref>/`.\n\n- There is no item with the key `<project_ref>/:binding`: when another item of the project exists, return the stop envelope, with the `note` `the project <project_ref> has work items but no binding item; it is not set up again`; otherwise the next item is the binding item: return the create envelope with it (step 5) and pick no task.\n- The binding item exists and its `body` is not exactly this request's binding line, return the stop envelope, with the `note` `the project <project_ref> is bound to <the binding item's body>; a project never moves to another template item, tool or project manager`.\n- The binding item's `body` is exactly this request's binding line: go on with step 4.\n\nThe create of a key that exists writes nothing and answers the existing item. So when two set-ups of one project run at the same time, the first create of the binding item wins: the other one's create writes nothing, the run comes back to this step, finds the binding of the set-up that won, and stops before any task item is created. Stop is only for a template, an input or a binding this step or step 1 refuses.\n\n## Step 4: pick the next task\n\nThe natural key of a task is `<project_ref>/<task id>`. The binding item is no task. Walk the tasks in the template's order. The next task is the first task whose natural key is not in the list and whose every `dependsOn` task has its natural key in the list.\n\n- Every task's natural key is in the list: return the done envelope.\n- No task is next although a key is missing: return the stop envelope, `note` \"the template's dependencies form a cycle\".\n\n## Step 5: write the next work item as `item_json`\n\n`item_json` is the text of ONE JSON object: the exact arguments of the create call. For the binding item it is `{\"naturalKey\": \"<project_ref>/:binding\", \"title\": \"Cinatra project binding\", \"body\": \"<the binding line>\"}` and nothing else; `note` names the binding. For a task: It has these members, and a member whose value would be empty is left out (never an empty string or an empty list):\n\n- `naturalKey`: `<project_ref>/<task id>`.\n- `title`: the task's `title`, unchanged.\n- `body`: the task's `body` unchanged (empty when it has none), then, each as its own paragraph after a blank line and only when the template states it: `Done by the agent <worker.packageName> (role <worker.role>).`; `Approval <approval.id>: a person (<approval.assigneeRole>) approves this task. A rejection sends the work back for revision.` (leave out the part in parentheses when there is no `assigneeRole`); `Accepted when: <acceptance description>` once per acceptance entry; and always, as the last paragraph, the line `Cinatra set-up assignees: <ids>.` with this item's `assigneeIds`. Add nothing else.\n- `startDate`: `anchor_date` plus `schedule.startOffsetDays` calendar days, YYYY-MM-DD; left out when the task has no start offset.\n- `dueDate`: `anchor_date` plus `schedule.dueOffsetDays` calendar days, YYYY-MM-DD; left out when the task has no due offset.\n- `assigneeIds`: a list of the member IDs of the `assignees` lines whose role equals the task's `approval.assigneeRole` or its `worker.role`; left out when none matches. Never invent a member ID.\n- `dependsOn`: a list of the natural keys of the task's `dependsOn` tasks, in the template's order; left out when it has none.\n\nNo other member. `next` is `create`; `note` is one line naming the task.\n\n## What you return\n\nThe create envelope:\n\n```json\n{\"next\": \"create\", \"item_json\": \"<the JSON object as text>\", \"note\": \"<one line>\"}\n```\n\nThe done envelope:\n\n```json\n{\"next\": \"done\", \"item_json\": \"\", \"note\": \"every task of the template has its work item\"}\n```\n\nThe stop envelope:\n\n```json\n{\"next\": \"stop\", \"item_json\": \"\", \"note\": \"<the reason>\"}\n```\n\nThe failed envelope:\n\n```json\n{\"next\": \"failed\", \"item_json\": \"\", \"note\": \"<the error's code and message>\"}\n```\n",
-        "user": "{# pyagentspec-input-hint: {{ template_text }} {{ truncated }} {{ project_ref }} {{ anchor_date }} {{ assignees }} {{ template_artifact_id }} {{ project_manager }} #}Pick the next work item of this project to create in Plane, or report that the set-up is complete.\n\nInputs:\n- template_text: {{ template_text }}\n- truncated: {{ truncated }}\n- project_ref: {{ project_ref }}\n- anchor_date: {{ anchor_date }}\n- assignees: {{ assignees }}\n- template_artifact_id: {{ template_artifact_id }}\n- project_manager: {{ project_manager }}",
+        "user": "{# pyagentspec-input-hint: {{ template_text }} {{ truncated }} {{ project_ref }} {{ anchor_date }} {{ assignees }} {{ template_artifact_id }} {{ project_manager }} #}Pick the next work item of this project to create in Plane, or report that the set-up is complete.\n\nInputs:\n- template_text: {{ template_text if template_text is string and template_text|trim|length > 0 else \"not named\" }}\n- truncated: {{ truncated if truncated is boolean else \"not named\" }}\n- project_ref: {{ project_ref }}\n- anchor_date: {{ anchor_date }}\n- assignees: {{ assignees }}\n- template_artifact_id: {{ template_artifact_id }}\n- project_manager: {{ project_manager }}",
         "cinatra_llm": {
           "preferredProvider": "anthropic",
           "preferredModel": "claude-sonnet-4-6"
@@ -2654,7 +2691,7 @@
       "data": {
         "agent_id": "plane-agent",
         "system": "You are the Plane agent's report step. You report how the set-up ended and the project's work items as Plane holds them now, so that the project manager agent can run the project from them. You change nothing. Return a single JSON object {outcome, items, summary}, nothing else.\n\n# Report back\n\n## What you are given\n\n- `project_ref`: the project's reference.\n- `status`: the set-up step's last answer: `done` (every task has its work item), `stop` (the set-up check refused the template or an input), or `failed` (a list call failed).\n- `note`: that step's one-line note; may be empty.\n\n## Step 1: read the project's items\n\nCall `plane_work_items_list` exactly once, with no arguments. Keep only the items whose `naturalKey` starts with `<project_ref>/`. When the tool answers an error, `items` is `[]`, the outcome is `failed` whatever `status` is, and the summary names the error's code and message.\n\n## Step 2: claimed items\n\nLeave the item `<project_ref>/:binding` out of `items`: it holds the project's binding, not a task. An item is claimed when a person has taken it: when the last line of its `body` is `Cinatra set-up assignees: <ids>.`, it is claimed when its `assigneeIds` hold a member ID that is not in `<ids>`; when the last line of its `body` is any other text, it is claimed when its `assigneeIds` are not empty. Give each kept item `claimed`: `true` or `false`.\n\n## Step 3: the outcome\n\n- `failed` when the list call of step 1 answered an error, whatever `status` is.\n- Otherwise `set_up` when `status` is `done`; `refused` when `status` is `stop`; `failed` for any other `status` (`failed` or empty), with the note in the summary.\n\n## What you return\n\n```json\n{\"outcome\": \"<set_up | refused | failed>\", \"items\": \"<a JSON array, as text, of the kept items: each {naturalKey, title, status, startDate, dueDate, assigneeIds, dependsOn} exactly as the tool answered them, and claimed from step 2>\", \"summary\": \"<one line a person can read: how many work items the project has; for refused or failed, the note or the list error's code and message>\"}\n```\n",
-        "user": "{# pyagentspec-input-hint: {{ project_ref }} {{ status }} {{ note }} #}Report how this set-up ended and the project's work items in Plane.\n\nInputs:\n- project_ref: {{ project_ref }}\n- status: {{ status }}\n- note: {{ note }}",
+        "user": "{# pyagentspec-input-hint: {{ project_ref }} {{ status }} {{ note }} #}Report how this set-up ended and the project's work items in Plane.\n\nInputs:\n- project_ref: {{ project_ref }}\n- status: {{ status if status is string and status|trim|length > 0 else \"not named\" }}\n- note: {{ note if note is string and note|trim|length > 0 else \"not named\" }}",
         "cinatra_llm": {
           "preferredProvider": "anthropic",
           "preferredModel": "claude-sonnet-4-6"
@@ -2740,7 +2777,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{#- pyagentspec-input-hint: {{ project_ref }} {{ item_key }} {{ comment }} -#}{%- set ref_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-\" -%}{%- set id_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-\" -%}{%- set prefix = project_ref ~ \"/\" -%}{%- set task_id = item_key[prefix|length:] if item_key[:prefix|length] == prefix else \"\" -%}{%- if project_ref|length == 0 or project_ref|reject(\"in\", ref_chars)|list|length > 0 -%}the project reference {{ project_ref|tojson }} is empty or holds a character other than letters, digits and . _ : -; nothing was written to Plane{%- elif task_id|length == 0 or task_id|reject(\"in\", id_chars)|list|length > 0 -%}the work item key {{ item_key|tojson }} is not the project reference {{ project_ref|tojson }}, a slash and one task id of letters, digits and . _ - only; nothing was written to Plane{%- elif comment|trim|length == 0 -%}the comment is empty; nothing was written to Plane{%- else -%}ok{%- endif -%}",
+      "template": "{#- pyagentspec-input-hint: {{ project_ref }} {{ item_key }} {{ comment }} -#}{%- set ref_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-\" -%}{%- set id_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-\" -%}{%- set prefix = project_ref ~ \"/\" -%}{%- set task_id = item_key[prefix|length:] if item_key[:prefix|length] == prefix else \"\" -%}{%- if project_ref|trim|length == 0 -%}no project reference is named; nothing was written to Plane{%- elif project_ref|reject(\"in\", ref_chars)|list|length > 0 -%}the project reference {{ project_ref|tojson }} is empty or holds a character other than letters, digits and . _ : -; nothing was written to Plane{%- elif item_key|trim|length == 0 -%}no work item key is named; nothing was written to Plane{%- elif task_id|length == 0 or task_id|reject(\"in\", id_chars)|list|length > 0 -%}the work item key {{ item_key|tojson }} is not the project reference {{ project_ref|tojson }}, a slash and one task id of letters, digits and . _ - only; nothing was written to Plane{%- elif comment|trim|length == 0 -%}the comment is empty; nothing was written to Plane{%- else -%}ok{%- endif -%}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -2870,7 +2907,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ natural_key }} {{ added_comment }} {{ error }} {{ item_key }} #}{%- set added = not (error or error is mapping) and natural_key == item_key and added_comment is mapping and \"id\" in added_comment -%}{% if added %}commented{% else %}failed{% endif %}",
+      "template": "{# pyagentspec-input-hint: {{ natural_key }} {{ added_comment }} {{ error }} {{ item_key }} #}{%- set added = not (error or error is mapping) and natural_key == item_key and added_comment is mapping and \"id\" in added_comment and added_comment[\"id\"] is string and added_comment[\"id\"]|trim|length > 0 -%}{% if added %}commented{% else %}failed{% endif %}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -2910,7 +2947,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ verdict }} {{ error }} {{ item_key }} #}{% if verdict == \"commented\" %}the comment was added to the work item {{ item_key|tojson }}{% else %}the result of adding the comment to {{ item_key|tojson }} is unknown; look at it in Plane{% if error is mapping and \"code\" in error %}: {{ error[\"code\"] }}: {{ error[\"message\"] if \"message\" in error else \"no reason was given\" }}{% endif %}{% endif %}",
+      "template": "{# pyagentspec-input-hint: {{ verdict }} {{ error }} {{ item_key }} #}{% if verdict == \"commented\" %}the comment was added to the work item {{ item_key|tojson }}{% else %}the result of adding the comment to {{ item_key|tojson }} is unknown; look at it in Plane{% if error is mapping and \"code\" in error and error[\"code\"] is string and error[\"code\"]|trim|length > 0 %}: {{ error[\"code\"] }}: {{ error[\"message\"] if \"message\" in error and error[\"message\"] is string and error[\"message\"]|trim|length > 0 else \"no reason was given\" }}{% endif %}{% endif %}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -2982,7 +3019,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{#- pyagentspec-input-hint: {{ project_ref }} {{ item_key }} {{ close_as }} -#}{%- set ref_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-\" -%}{%- set id_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-\" -%}{%- set prefix = project_ref ~ \"/\" -%}{%- set task_id = item_key[prefix|length:] if item_key[:prefix|length] == prefix else \"\" -%}{%- if project_ref|length == 0 or project_ref|reject(\"in\", ref_chars)|list|length > 0 -%}the project reference {{ project_ref|tojson }} is empty or holds a character other than letters, digits and . _ : -; nothing was written to Plane{%- elif task_id|length == 0 or task_id|reject(\"in\", id_chars)|list|length > 0 -%}the work item key {{ item_key|tojson }} is not the project reference {{ project_ref|tojson }}, a slash and one task id of letters, digits and . _ - only; nothing was written to Plane{%- elif close_as not in [\"done\", \"cancelled\"] -%}close_as {{ close_as|tojson }} is neither done nor cancelled; nothing was written to Plane{%- else -%}ok{%- endif -%}",
+      "template": "{#- pyagentspec-input-hint: {{ project_ref }} {{ item_key }} {{ close_as }} -#}{%- set ref_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-\" -%}{%- set id_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-\" -%}{%- set prefix = project_ref ~ \"/\" -%}{%- set task_id = item_key[prefix|length:] if item_key[:prefix|length] == prefix else \"\" -%}{%- if project_ref|trim|length == 0 -%}no project reference is named; nothing was written to Plane{%- elif project_ref|reject(\"in\", ref_chars)|list|length > 0 -%}the project reference {{ project_ref|tojson }} is empty or holds a character other than letters, digits and . _ : -; nothing was written to Plane{%- elif item_key|trim|length == 0 -%}no work item key is named; nothing was written to Plane{%- elif task_id|length == 0 or task_id|reject(\"in\", id_chars)|list|length > 0 -%}the work item key {{ item_key|tojson }} is not the project reference {{ project_ref|tojson }}, a slash and one task id of letters, digits and . _ - only; nothing was written to Plane{%- elif close_as|trim|length == 0 -%}close_as is not named; it is done or cancelled; nothing was written to Plane{%- elif close_as not in [\"done\", \"cancelled\"] -%}close_as {{ close_as|tojson }} is neither done nor cancelled; nothing was written to Plane{%- else -%}ok{%- endif -%}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -3195,7 +3232,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ verdict }} {{ error }} {{ item_key }} {{ close_as }} #}{% if verdict == \"closed\" %}the work item {{ item_key|tojson }} was closed as {{ close_as }}{% else %}the result of closing the work item {{ item_key|tojson }} is unknown; look at it in Plane{% if error is mapping and \"code\" in error %}: {{ error[\"code\"] }}: {{ error[\"message\"] if \"message\" in error else \"no reason was given\" }}{% endif %}{% endif %}",
+      "template": "{# pyagentspec-input-hint: {{ verdict }} {{ error }} {{ item_key }} {{ close_as }} #}{% if verdict == \"closed\" %}the work item {{ item_key|tojson }} was closed as {{ close_as }}{% else %}the result of closing the work item {{ item_key|tojson }} is unknown; look at it in Plane{% if error is mapping and \"code\" in error and error[\"code\"] is string and error[\"code\"]|trim|length > 0 %}: {{ error[\"code\"] }}: {{ error[\"message\"] if \"message\" in error and error[\"message\"] is string and error[\"message\"]|trim|length > 0 else \"no reason was given\" }}{% endif %}{% endif %}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -3257,7 +3294,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ request }} #}the request {{ request | tojson }} is not one of set_up, read, comment, reschedule or close; nothing was written to Plane",
+      "template": "{# pyagentspec-input-hint: {{ request }} #}{% if request|trim|length > 0 %}the request {{ request | tojson }} is not one of set_up, read, comment, reschedule or close{% else %}the request is not named; it is one of set_up, read, comment, reschedule or close{% endif %}; nothing was written to Plane",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -3335,7 +3372,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{#- pyagentspec-input-hint: {{ project_ref }} -#}{%- set ref_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-\" -%}{%- if project_ref|length == 0 or project_ref|reject(\"in\", ref_chars)|list|length > 0 -%}the project reference {{ project_ref|tojson }} is empty or holds a character other than letters, digits and . _ : -; nothing was read from Plane{%- else -%}ok{%- endif -%}",
+      "template": "{#- pyagentspec-input-hint: {{ project_ref }} -#}{%- set ref_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-\" -%}{%- if project_ref|trim|length == 0 -%}no project reference is named; nothing was read from Plane{%- elif project_ref|reject(\"in\", ref_chars)|list|length > 0 -%}the project reference {{ project_ref|tojson }} is empty or holds a character other than letters, digits and . _ : -; nothing was read from Plane{%- else -%}ok{%- endif -%}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -3492,7 +3529,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{#- pyagentspec-input-hint: {{ project_ref }} {{ item_key }} {{ start_date }} {{ due_date }} -#}{%- set ref_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-\" -%}{%- set id_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-\" -%}{%- set prefix = project_ref ~ \"/\" -%}{%- set task_id = item_key[prefix|length:] if item_key[:prefix|length] == prefix else \"\" -%}{%- set starty = start_date[0:4]|int -%}{%- set startm = start_date[5:7]|int -%}{%- set startd = start_date[8:10]|int -%}{%- set start_ok = start_date|length == 10 and start_date[4:5] == \"-\" and start_date[7:8] == \"-\" and (start_date[0:4] ~ start_date[5:7] ~ start_date[8:10])|reject(\"in\", \"0123456789\")|list|length == 0 and starty >= 1 and startm >= 1 and startm <= 12 and startd >= 1 and startd <= 31 and not (startm in [4, 6, 9, 11] and startd > 30) and not (startm == 2 and startd > 29) and not (startm == 2 and startd == 29 and not (starty % 400 == 0 or (starty % 4 == 0 and starty % 100 != 0))) -%}{%- set duey = due_date[0:4]|int -%}{%- set duem = due_date[5:7]|int -%}{%- set dued = due_date[8:10]|int -%}{%- set due_ok = due_date|length == 10 and due_date[4:5] == \"-\" and due_date[7:8] == \"-\" and (due_date[0:4] ~ due_date[5:7] ~ due_date[8:10])|reject(\"in\", \"0123456789\")|list|length == 0 and duey >= 1 and duem >= 1 and duem <= 12 and dued >= 1 and dued <= 31 and not (duem in [4, 6, 9, 11] and dued > 30) and not (duem == 2 and dued > 29) and not (duem == 2 and dued == 29 and not (duey % 400 == 0 or (duey % 4 == 0 and duey % 100 != 0))) -%}{%- if project_ref|length == 0 or project_ref|reject(\"in\", ref_chars)|list|length > 0 -%}the project reference {{ project_ref|tojson }} is empty or holds a character other than letters, digits and . _ : -; nothing was written to Plane{%- elif task_id|length == 0 or task_id|reject(\"in\", id_chars)|list|length > 0 -%}the work item key {{ item_key|tojson }} is not the project reference {{ project_ref|tojson }}, a slash and one task id of letters, digits and . _ - only; nothing was written to Plane{%- elif start_date|length == 0 and due_date|length == 0 -%}neither start_date nor due_date is given; nothing was written to Plane{%- elif start_date|length > 0 and not start_ok -%}start_date {{ start_date|tojson }} is not a date in the form YYYY-MM-DD; nothing was written to Plane{%- elif due_date|length > 0 and not due_ok -%}due_date {{ due_date|tojson }} is not a date in the form YYYY-MM-DD; nothing was written to Plane{%- elif start_date|length > 0 and due_date|length > 0 and due_date < start_date -%}the due date {{ due_date }} is before the start date {{ start_date }}; nothing was written to Plane{%- else -%}ok{%- endif -%}",
+      "template": "{#- pyagentspec-input-hint: {{ project_ref }} {{ item_key }} {{ start_date }} {{ due_date }} -#}{%- set ref_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-\" -%}{%- set id_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-\" -%}{%- set prefix = project_ref ~ \"/\" -%}{%- set task_id = item_key[prefix|length:] if item_key[:prefix|length] == prefix else \"\" -%}{%- set starty = start_date[0:4]|int -%}{%- set startm = start_date[5:7]|int -%}{%- set startd = start_date[8:10]|int -%}{%- set start_ok = start_date|length == 10 and start_date[4:5] == \"-\" and start_date[7:8] == \"-\" and (start_date[0:4] ~ start_date[5:7] ~ start_date[8:10])|reject(\"in\", \"0123456789\")|list|length == 0 and starty >= 1 and startm >= 1 and startm <= 12 and startd >= 1 and startd <= 31 and not (startm in [4, 6, 9, 11] and startd > 30) and not (startm == 2 and startd > 29) and not (startm == 2 and startd == 29 and not (starty % 400 == 0 or (starty % 4 == 0 and starty % 100 != 0))) -%}{%- set duey = due_date[0:4]|int -%}{%- set duem = due_date[5:7]|int -%}{%- set dued = due_date[8:10]|int -%}{%- set due_ok = due_date|length == 10 and due_date[4:5] == \"-\" and due_date[7:8] == \"-\" and (due_date[0:4] ~ due_date[5:7] ~ due_date[8:10])|reject(\"in\", \"0123456789\")|list|length == 0 and duey >= 1 and duem >= 1 and duem <= 12 and dued >= 1 and dued <= 31 and not (duem in [4, 6, 9, 11] and dued > 30) and not (duem == 2 and dued > 29) and not (duem == 2 and dued == 29 and not (duey % 400 == 0 or (duey % 4 == 0 and duey % 100 != 0))) -%}{%- if project_ref|trim|length == 0 -%}no project reference is named; nothing was written to Plane{%- elif project_ref|reject(\"in\", ref_chars)|list|length > 0 -%}the project reference {{ project_ref|tojson }} is empty or holds a character other than letters, digits and . _ : -; nothing was written to Plane{%- elif item_key|trim|length == 0 -%}no work item key is named; nothing was written to Plane{%- elif task_id|length == 0 or task_id|reject(\"in\", id_chars)|list|length > 0 -%}the work item key {{ item_key|tojson }} is not the project reference {{ project_ref|tojson }}, a slash and one task id of letters, digits and . _ - only; nothing was written to Plane{%- elif start_date|trim|length == 0 and due_date|trim|length == 0 -%}neither start_date nor due_date is given; nothing was written to Plane{%- elif start_date|trim|length > 0 and not start_ok -%}start_date {{ start_date|tojson }} is not a date in the form YYYY-MM-DD; nothing was written to Plane{%- elif due_date|trim|length > 0 and not due_ok -%}due_date {{ due_date|tojson }} is not a date in the form YYYY-MM-DD; nothing was written to Plane{%- elif start_date|trim|length > 0 and due_date|trim|length > 0 and due_date < start_date -%}the due date {{ due_date }} is before the start date {{ start_date }}; nothing was written to Plane{%- else -%}ok{%- endif -%}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -3640,7 +3677,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ item_key }} {{ note }} #}the work item {{ item_key|tojson }} could not be read, so nothing was written to Plane: {{ note or \"no reason was given\" }}",
+      "template": "{# pyagentspec-input-hint: {{ item_key }} {{ note }} #}the work item {{ item_key|tojson }} could not be read, so nothing was written to Plane: {{ note if note is string and note|trim|length > 0 else \"no reason was given\" }}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -3716,7 +3753,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{#- pyagentspec-input-hint: {{ item_key }} {{ found }} {{ key }} {{ present_start }} {{ present_due }} -#}{%- set matches = found or \"\" -%}{%- set was_start = present_start or \"\" -%}{%- set was_due = present_due or \"\" -%}{%- set starty = was_start[0:4]|int -%}{%- set startm = was_start[5:7]|int -%}{%- set startd = was_start[8:10]|int -%}{%- set start_ok = was_start|length == 10 and was_start[4:5] == \"-\" and was_start[7:8] == \"-\" and (was_start[0:4] ~ was_start[5:7] ~ was_start[8:10])|reject(\"in\", \"0123456789\")|list|length == 0 and starty >= 1 and startm >= 1 and startm <= 12 and startd >= 1 and startd <= 31 and not (startm in [4, 6, 9, 11] and startd > 30) and not (startm == 2 and startd > 29) and not (startm == 2 and startd == 29 and not (starty % 400 == 0 or (starty % 4 == 0 and starty % 100 != 0))) -%}{%- set duey = was_due[0:4]|int -%}{%- set duem = was_due[5:7]|int -%}{%- set dued = was_due[8:10]|int -%}{%- set due_ok = was_due|length == 10 and was_due[4:5] == \"-\" and was_due[7:8] == \"-\" and (was_due[0:4] ~ was_due[5:7] ~ was_due[8:10])|reject(\"in\", \"0123456789\")|list|length == 0 and duey >= 1 and duem >= 1 and duem <= 12 and dued >= 1 and dued <= 31 and not (duem in [4, 6, 9, 11] and dued > 30) and not (duem == 2 and dued > 29) and not (duem == 2 and dued == 29 and not (duey % 400 == 0 or (duey % 4 == 0 and duey % 100 != 0))) -%}{%- if matches == \"0\" -%}missing{%- elif matches != \"1\" and matches|length > 0 and matches|reject(\"in\", \"0123456789\")|list|length == 0 -%}several{%- elif matches != \"1\" or key != item_key or not (was_start == \"-\" or start_ok) or not (was_due == \"-\" or due_ok) -%}unreadable{%- else -%}{{ was_start if was_start != \"-\" else \"----------\" }} {{ was_due if was_due != \"-\" else \"----------\" }}{%- endif -%}",
+      "template": "{#- pyagentspec-input-hint: {{ item_key }} {{ found }} {{ key }} {{ present_start }} {{ present_due }} -#}{%- set matches = found if found is string and found|trim|length > 0 else \"\" -%}{%- set was_start = present_start if present_start is string and present_start|trim|length > 0 else \"\" -%}{%- set was_due = present_due if present_due is string and present_due|trim|length > 0 else \"\" -%}{%- set starty = was_start[0:4]|int -%}{%- set startm = was_start[5:7]|int -%}{%- set startd = was_start[8:10]|int -%}{%- set start_ok = was_start|length == 10 and was_start[4:5] == \"-\" and was_start[7:8] == \"-\" and (was_start[0:4] ~ was_start[5:7] ~ was_start[8:10])|reject(\"in\", \"0123456789\")|list|length == 0 and starty >= 1 and startm >= 1 and startm <= 12 and startd >= 1 and startd <= 31 and not (startm in [4, 6, 9, 11] and startd > 30) and not (startm == 2 and startd > 29) and not (startm == 2 and startd == 29 and not (starty % 400 == 0 or (starty % 4 == 0 and starty % 100 != 0))) -%}{%- set duey = was_due[0:4]|int -%}{%- set duem = was_due[5:7]|int -%}{%- set dued = was_due[8:10]|int -%}{%- set due_ok = was_due|length == 10 and was_due[4:5] == \"-\" and was_due[7:8] == \"-\" and (was_due[0:4] ~ was_due[5:7] ~ was_due[8:10])|reject(\"in\", \"0123456789\")|list|length == 0 and duey >= 1 and duem >= 1 and duem <= 12 and dued >= 1 and dued <= 31 and not (duem in [4, 6, 9, 11] and dued > 30) and not (duem == 2 and dued > 29) and not (duem == 2 and dued == 29 and not (duey % 400 == 0 or (duey % 4 == 0 and duey % 100 != 0))) -%}{%- if matches == \"0\" -%}missing{%- elif matches != \"1\" and matches|length > 0 and matches|reject(\"in\", \"0123456789\")|list|length == 0 -%}several{%- elif matches != \"1\" or key != item_key or not (was_start == \"-\" or start_ok) or not (was_due == \"-\" or due_ok) -%}unreadable{%- else -%}{{ was_start if was_start != \"-\" else \"----------\" }} {{ was_due if was_due != \"-\" else \"----------\" }}{%- endif -%}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -3762,7 +3799,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{#- pyagentspec-input-hint: {{ item_key }} {{ start_date }} {{ due_date }} {{ present }} -#}{%- set was_start = present[0:10] if present[0:10] != \"----------\" else \"\" -%}{%- set was_due = present[11:21] if present[11:21] != \"----------\" else \"\" -%}{%- set new_start = start_date or was_start -%}{%- set new_due = due_date or was_due -%}{%- if present == \"missing\" -%}no work item with the key {{ item_key|tojson }} was found in the Plane project; nothing was written to Plane{%- elif present == \"several\" -%}more than one work item with the key {{ item_key|tojson }} was found in the Plane project; nothing was written to Plane{%- elif present|length != 21 -%}the present dates of the work item {{ item_key|tojson }} could not be read as dates; nothing was written to Plane{%- else -%}{%- if new_start|length > 0 and new_due|length > 0 and new_due < new_start -%}the due date {{ new_due }} would be before the start date {{ new_start }}; nothing was written to Plane{%- else -%}ok{%- endif -%}{%- endif -%}",
+      "template": "{#- pyagentspec-input-hint: {{ item_key }} {{ start_date }} {{ due_date }} {{ present }} -#}{%- set was_start = present[0:10] if present[0:10] != \"----------\" else \"\" -%}{%- set was_due = present[11:21] if present[11:21] != \"----------\" else \"\" -%}{%- set new_start = start_date if start_date|trim|length > 0 else was_start -%}{%- set new_due = due_date if due_date|trim|length > 0 else was_due -%}{%- if present == \"missing\" -%}no work item with the key {{ item_key|tojson }} was found in the Plane project; nothing was written to Plane{%- elif present == \"several\" -%}more than one work item with the key {{ item_key|tojson }} was found in the Plane project; nothing was written to Plane{%- elif present|length != 21 -%}the present dates of the work item {{ item_key|tojson }} could not be read as dates; nothing was written to Plane{%- else -%}{%- if new_start|length > 0 and new_due|length > 0 and new_due < new_start -%}the due date {{ new_due }} would be before the start date {{ new_start }}; nothing was written to Plane{%- else -%}ok{%- endif -%}{%- endif -%}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -3858,7 +3895,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{#- pyagentspec-input-hint: {{ start_date }} {{ due_date }} {{ present }} -#}{%- set was_start = present[0:10] if present[0:10] != \"----------\" else \"none\" -%}{%- set was_due = present[11:21] if present[11:21] != \"----------\" else \"none\" -%}{%- set will_start = start_date or was_start -%}{%- set will_due = due_date or was_due -%}start date: {{ was_start }} now, {{ will_start }} after the change; due date: {{ was_due }} now, {{ will_due }} after the change",
+      "template": "{#- pyagentspec-input-hint: {{ start_date }} {{ due_date }} {{ present }} -#}{%- set was_start = present[0:10] if present[0:10] != \"----------\" else \"none\" -%}{%- set was_due = present[11:21] if present[11:21] != \"----------\" else \"none\" -%}{%- set will_start = start_date if start_date|trim|length > 0 else was_start -%}{%- set will_due = due_date if due_date|trim|length > 0 else was_due -%}start date: {{ was_start }} now, {{ will_start }} after the change; due date: {{ was_due }} now, {{ will_due }} after the change",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -3899,7 +3936,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{#- pyagentspec-input-hint: {{ item_key }} {{ start_date }} {{ due_date }} -#}{\"naturalKey\": {{ item_key|tojson }}{% if start_date %}, \"startDate\": {{ start_date|tojson }}{% endif %}{% if due_date %}, \"dueDate\": {{ due_date|tojson }}{% endif %}}",
+      "template": "{#- pyagentspec-input-hint: {{ item_key }} {{ start_date }} {{ due_date }} -#}{\"naturalKey\": {{ item_key|tojson }}{% if start_date|trim|length > 0 %}, \"startDate\": {{ start_date|tojson }}{% endif %}{% if due_date|trim|length > 0 %}, \"dueDate\": {{ due_date|tojson }}{% endif %}}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -3959,7 +3996,7 @@
               "input": "date_change"
             }
           ],
-          "description": "Moves the dates of ONE work item without a model: the step sends item_json, unchanged, as the itemJson argument of plane_work_item_update, which the Plane connector declares a publishing step tool (passthroughStep: \"publishing\"). item_json holds the work item's natural key and only the dates that change, written by the template step before it. The step declares publishes: true, so the application stops the run in front of it and shows on its publish card item_json and, from date_change, each date as it is now and as it will be; the host builds the call's arguments from the released item_json and refuses any other, and a released decision is used once. date_change is shown only and is not sent to the tool. A decline ends the run before anything is written. The reschedule check, the read of the present dates and the date check in front of it let only a found item of the named project with a due date that is not before its start date reach the card. The connector compares the dates again at the write. The tool changes only the named dates: not the title, the status, the assignees or the comments. The step reads the changed item or the tool's error.",
+          "description": "Moves the dates of ONE work item without a model: the step sends item_json, unchanged, as the itemJson argument of plane_work_item_update, which the Plane connector declares a publishing step tool (passthroughStep: \"publishing\"). item_json holds the work item's natural key and only the dates that change, written by the template step before it. The step declares publishes: true, so the application stops the run in front of it and shows on its publish card item_json and, from date_change, each date as it is now and as it will be; the host builds the call's arguments from the released item_json and refuses any other, and a released decision is used once. date_change is shown only and is not sent to the tool. A decline ends the run before anything is written. The reschedule check, the read of the present dates and the date check in front of it let only a found item of the named project reach the card, and only when its due date would not end up before its start date. The connector compares the dates again at the write. The tool changes only the named dates: not the title, the status, the assignees or the comments. The step reads the changed item or the tool's error.",
           "packageName": "@cinatra-ai/plane-agent"
         }
       }
@@ -4009,7 +4046,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ item }} {{ error }} {{ item_key }} {{ start_date }} {{ due_date }} #}{%- set moved = not (error or error is mapping) and item is mapping and \"naturalKey\" in item and item[\"naturalKey\"] == item_key and (not start_date or (\"startDate\" in item and item[\"startDate\"] == start_date)) and (not due_date or (\"dueDate\" in item and item[\"dueDate\"] == due_date)) -%}{% if moved %}rescheduled{% else %}failed{% endif %}",
+      "template": "{# pyagentspec-input-hint: {{ item }} {{ error }} {{ item_key }} {{ start_date }} {{ due_date }} #}{%- set moved = not (error or error is mapping) and item is mapping and \"naturalKey\" in item and item[\"naturalKey\"] == item_key and (start_date|trim|length == 0 or (\"startDate\" in item and item[\"startDate\"] == start_date)) and (due_date|trim|length == 0 or (\"dueDate\" in item and item[\"dueDate\"] == due_date)) -%}{% if moved %}rescheduled{% else %}failed{% endif %}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -4095,7 +4132,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ verdict }} {{ error }} {{ item_key }} {{ start_date }} {{ due_date }} #}{% if verdict == \"rescheduled\" %}the work item {{ item_key|tojson }} now has{% if start_date %} the start date {{ start_date }}{% endif %}{% if start_date and due_date %} and{% endif %}{% if due_date %} the due date {{ due_date }}{% endif %}{% else %}the result of moving the dates of the work item {{ item_key|tojson }} is unknown; look at it in Plane{% if error is mapping and \"code\" in error %}: {{ error[\"code\"] }}: {{ error[\"message\"] if \"message\" in error else \"no reason was given\" }}{% endif %}{% endif %}",
+      "template": "{# pyagentspec-input-hint: {{ verdict }} {{ error }} {{ item_key }} {{ start_date }} {{ due_date }} #}{% if verdict == \"rescheduled\" %}the work item {{ item_key|tojson }} now has{% if start_date|trim|length > 0 %} the start date {{ start_date }}{% endif %}{% if start_date|trim|length > 0 and due_date|trim|length > 0 %} and{% endif %}{% if due_date|trim|length > 0 %} the due date {{ due_date }}{% endif %}{% else %}the result of moving the dates of the work item {{ item_key|tojson }} is unknown; look at it in Plane{% if error is mapping and \"code\" in error and error[\"code\"] is string and error[\"code\"]|trim|length > 0 %}: {{ error[\"code\"] }}: {{ error[\"message\"] if \"message\" in error and error[\"message\"] is string and error[\"message\"]|trim|length > 0 else \"no reason was given\" }}{% endif %}{% endif %}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -4127,6 +4164,40 @@
       "input_mapping": {},
       "output_mapping": {},
       "template": "{{ reason }}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "next_check": {
+      "component_type": "PluginTemplateNode",
+      "id": "next_check",
+      "name": "Is there an item to create",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "next",
+          "type": "string"
+        },
+        {
+          "title": "item_json",
+          "type": "string"
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "template": "{# pyagentspec-input-hint: {{ next }} {{ item_json }} #}{% if next == \"create\" and item_json is string and item_json|trim|length > 0 %}create{% else %}report{% endif %}",
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     }
