@@ -1831,7 +1831,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ error }} #}{% if error %}failed{% else %}commented{% endif %}",
+      "template": "{# pyagentspec-input-hint: {{ error }} #}{% if error or error is mapping %}failed{% else %}commented{% endif %}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -1866,7 +1866,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ error }} {{ item_key }} #}{% if error %}the comment was not added to {{ item_key|tojson }}: {{ error.code if error is mapping and \"code\" in error else \"unknown\" }}: {{ error.message if error is mapping and \"message\" in error else \"no reason was given\" }}{% else %}the comment was added to the work item {{ item_key|tojson }}{% endif %}",
+      "template": "{# pyagentspec-input-hint: {{ error }} {{ item_key }} #}{% if error or error is mapping %}the comment was not added to {{ item_key|tojson }}: {{ error.code if error is mapping and \"code\" in error else \"unknown\" }}: {{ error.message if error is mapping and \"message\" in error else \"no reason was given\" }}{% else %}the comment was added to the work item {{ item_key|tojson }}{% endif %}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -2051,7 +2051,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ error }} #}{% if error %}failed{% else %}closed{% endif %}",
+      "template": "{# pyagentspec-input-hint: {{ error }} #}{% if error or error is mapping %}failed{% else %}closed{% endif %}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -2085,7 +2085,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ item }} {{ error }} #}{% if item and not error %}{{ [item]|tojson }}{% else %}[]{% endif %}",
+      "template": "{# pyagentspec-input-hint: {{ item }} {{ error }} #}{% if item and not (error or error is mapping) %}{{ [item]|tojson }}{% else %}[]{% endif %}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -2125,7 +2125,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ error }} {{ item_key }} {{ close_as }} #}{% if error %}the work item {{ item_key|tojson }} was not closed: {{ error.code if error is mapping and \"code\" in error else \"unknown\" }}: {{ error.message if error is mapping and \"message\" in error else \"no reason was given\" }}{% else %}the work item {{ item_key|tojson }} was closed as {{ close_as }}{% endif %}",
+      "template": "{# pyagentspec-input-hint: {{ error }} {{ item_key }} {{ close_as }} #}{% if error or error is mapping %}the work item {{ item_key|tojson }} was not closed: {{ error.code if error is mapping and \"code\" in error else \"unknown\" }}: {{ error.message if error is mapping and \"message\" in error else \"no reason was given\" }}{% else %}the work item {{ item_key|tojson }} was closed as {{ close_as }}{% endif %}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
