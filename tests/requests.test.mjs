@@ -1,4 +1,4 @@
-// The comment and close requests of the Plane agent (cinatra#6285): each write
+// The comment, reschedule and close requests of the Plane agent (cinatra#6285): each write
 // is a flow step without a model whose arguments are the released card values,
 // behind a key check that runs before the card; no model step is offered a
 // write tool.
@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 
 const flow = JSON.parse(readFileSync(new URL("../cinatra/oas.json", import.meta.url), "utf8"));
 const nodes = flow.$referenced_components;
-const WRITE_TOOLS = ["plane_work_item_create", "plane_work_item_comment_add", "plane_work_item_close"];
+const WRITE_TOOLS = ["plane_work_item_create", "plane_work_item_update", "plane_work_item_comment_add", "plane_work_item_close"];
 
 const isModelStep = (node) => typeof node.url === "string" && node.url.endsWith("/api/llm-bridge");
 const toStep = (from, branch) =>
@@ -19,6 +19,7 @@ const toStep = (from, branch) =>
 for (const [stepId, tool, args] of [
   ["comment_item", "plane_work_item_comment_add", { naturalKey: "{{ item_key }}", body: "{{ comment }}" }],
   ["close_item", "plane_work_item_close", { naturalKey: "{{ item_key }}", status: "{{ close_as }}" }],
+  ["reschedule_item", "plane_work_item_update", { itemJson: "{{ item_json }}" }],
 ]) {
   test(`${stepId} calls ${tool} without a model, with the released values as its only arguments`, () => {
     const step = nodes[stepId];
@@ -32,9 +33,11 @@ for (const [stepId, tool, args] of [
     assert.equal(meta.riskClass, "write");
     assert.equal(meta.tools, undefined);
     // Every argument is a text row of the card, so the host builds it from the released value.
+    // The reschedule card has one row more, which is shown only: the dates now and after.
     const rowInputs = meta.publishRows.map((row) => row.input).sort();
     const argInputs = Object.values(args).map((v) => v.replace(/[{} ]/g, "")).sort();
-    assert.deepEqual(rowInputs, argInputs);
+    const shownOnly = stepId === "reschedule_item" ? ["date_change"] : [];
+    assert.deepEqual(rowInputs, [...argInputs, ...shownOnly].sort());
     for (const row of meta.publishRows) assert.equal(row.kind ?? "text", "text");
   });
 }
@@ -50,6 +53,7 @@ test("no model step is offered a Plane write tool", () => {
 for (const [check, gate, write] of [
   ["comment_check", "comment_gate", "comment_item"],
   ["close_check", "close_gate", "close_item"],
+  ["reschedule_check", "reschedule_gate", "reschedule_read"],
 ]) {
   test(`${write} is reached only through ${check} answering ok`, () => {
     const request = check.split("_")[0];
@@ -73,3 +77,173 @@ for (const [check, gate, write] of [
     assert.match(template, /task_id\|reject\("in", id_chars\)\|list\|length > 0/);
   });
 }
+
+const fed = (from, output, to, input) => flow.data_flow_connections.some(
+  (e) => e.source_node.$component_ref === from && e.source_output === output
+    && e.destination_node.$component_ref === to && e.destination_input === input,
+);
+
+// The data edges into a step, each as "input from step.output".
+const feeds = (to) => flow.data_flow_connections
+  .filter((e) => e.destination_node.$component_ref === to)
+  .map((e) => `${e.destination_input} from ${e.source_node.$component_ref}.${e.source_output}`)
+  .sort();
+
+// Breaks if the success of a comment or a close could rest on anything but the write step's own answer.
+test("a comment and a close answer from what their write step read", () => {
+  assert.deepEqual(nodes.comment_item.outputs.map((o) => o.title), ["naturalKey", "comment", "error"]);
+  assert.deepEqual(feeds("comment_outcome"), [
+    "added_comment from comment_item.comment",
+    "error from comment_item.error",
+    "item_key from start.item_key",
+    "natural_key from comment_item.naturalKey",
+  ]);
+  assert.deepEqual(feeds("comment_summary"), ["error from comment_item.error", "item_key from start.item_key", "verdict from comment_outcome.output"]);
+  assert.deepEqual(feeds("close_outcome"), [
+    "close_as from start.close_as",
+    "error from close_item.error",
+    "item from close_item.item",
+    "item_key from start.item_key",
+  ]);
+  assert.deepEqual(feeds("close_items"), ["close_as from start.close_as", "item_key from start.item_key", "verdict from close_outcome.output"]);
+  assert.deepEqual(feeds("close_summary"), [
+    "close_as from start.close_as",
+    "error from close_item.error",
+    "item_key from start.item_key",
+    "verdict from close_outcome.output",
+  ]);
+});
+
+// Breaks if the set-up could say something from the answer of its create step, which nothing reads.
+test("the set-up answers from the report step's own read, not from the create step's answer", () => {
+  assert.deepEqual(nodes.create_item.outputs, []);
+  assert.deepEqual(feeds("end").filter((e) => e.startsWith("outcome from report.") || e.startsWith("items from report.") || e.startsWith("summary from report.")), [
+    "items from report.items",
+    "outcome from report.outcome",
+    "summary from report.summary",
+  ]);
+  assert.deepEqual(toStep("create_item"), ["plan_next"]);
+});
+
+test("reschedule is a request with its two dates, at the start and in the flow's inputs", () => {
+  for (const inputs of [flow.inputs, nodes.start.inputs]) {
+    assert.ok(inputs.find((i) => i.title === "request").json_schema.enum.includes("reschedule"));
+    for (const title of ["start_date", "due_date"]) {
+      const input = inputs.find((i) => i.title === title);
+      assert.equal(input?.type, "string", title);
+      assert.equal(input.default, "", title);
+    }
+  }
+  assert.equal(nodes.request_branch.mapping.reschedule, "reschedule");
+});
+
+// Breaks if the card could show another change than the one asked for, or if a
+// field other than the two dates could be written.
+test("the card holds the key and only the dates that are given, built without a model", () => {
+  const step = nodes.reschedule_json;
+  assert.equal(step.component_type, "PluginTemplateNode");
+  assert.equal(
+    step.template.replace(/\{#[\s\S]*?-#\}/, ""),
+    '{"naturalKey": {{ item_key|tojson }}{% if start_date|trim|length > 0 %}, "startDate": {{ start_date|tojson }}{% endif %}{% if due_date|trim|length > 0 %}, "dueDate": {{ due_date|tojson }}{% endif %}}',
+  );
+  for (const title of ["item_key", "start_date", "due_date"]) assert.ok(fed("start", title, "reschedule_json", title), title);
+  assert.deepEqual(toStep("reschedule_json"), ["reschedule_item"]);
+  assert.ok(fed("reschedule_json", "output", "reschedule_item", "item_json"));
+  assert.equal(flow.control_flow_connections.filter((e) => e.to_node.$component_ref === "reschedule_item").length, 1);
+});
+
+// Breaks if the card can be reached without the check, the read of the present
+// dates and the check of the resulting pair. What the templates compute on this
+// road is tested in read-request.test.mjs, which renders them.
+test("the card is reached only through the check, the read and the date check", () => {
+  for (const [from, branch, to] of [
+    ["reschedule_check", undefined, "reschedule_gate"],
+    ["reschedule_gate", "ok", "reschedule_read"],
+    ["reschedule_read", undefined, "reschedule_read_gate"],
+    ["reschedule_read_gate", "ok", "reschedule_present"],
+    ["reschedule_read_gate", "default", "reschedule_unread"],
+    ["reschedule_present", undefined, "reschedule_plan"],
+    ["reschedule_plan", undefined, "reschedule_plan_gate"],
+    ["reschedule_plan_gate", "ok", "reschedule_dates"],
+    ["reschedule_plan_gate", "default", "reschedule_plan_refused"],
+    ["reschedule_dates", undefined, "reschedule_json"],
+    ["reschedule_json", undefined, "reschedule_item"],
+  ]) {
+    assert.deepEqual(toStep(from, branch), [to], `${from} ${branch ?? ""}`);
+  }
+  for (const id of ["reschedule_gate", "reschedule_read", "reschedule_read_gate", "reschedule_present", "reschedule_plan", "reschedule_plan_gate", "reschedule_dates", "reschedule_json", "reschedule_item"]) {
+    assert.equal(flow.control_flow_connections.filter((e) => e.to_node.$component_ref === id).length, 1, id);
+  }
+  assert.deepEqual(nodes.reschedule_read_gate.mapping, { read: "ok" });
+  assert.deepEqual(nodes.reschedule_plan_gate.mapping, { ok: "ok" });
+  for (const name of ["start_date", "due_date"]) {
+    for (const step of ["reschedule_check", "reschedule_plan", "reschedule_dates"]) {
+      assert.ok(fed("start", name, step, name), `${step} ${name}`);
+    }
+  }
+  // Nothing else feeds a gate or the date check: each value comes from its one source.
+  assert.deepEqual(feeds("reschedule_gate"), ["check from reschedule_check.output"]);
+  assert.deepEqual(feeds("reschedule_read_gate"), ["check from reschedule_read.outcome"]);
+  assert.deepEqual(feeds("reschedule_present"), [
+    "found from reschedule_read.found",
+    "item_key from start.item_key",
+    "key from reschedule_read.key",
+    "present_due from reschedule_read.present_due",
+    "present_start from reschedule_read.present_start",
+  ]);
+  assert.deepEqual(feeds("reschedule_plan"), [
+    "due_date from start.due_date",
+    "item_key from start.item_key",
+    "present from reschedule_present.output",
+    "start_date from start.start_date",
+  ]);
+  assert.deepEqual(feeds("reschedule_plan_gate"), ["check from reschedule_plan.output"]);
+  assert.ok(fed("reschedule_present", "output", "reschedule_dates", "present"));
+  assert.ok(fed("reschedule_dates", "output", "reschedule_item", "date_change"));
+});
+
+// Breaks if the read before the card could write, or names other inputs than it declares.
+test("the read before a change of dates is offered the list tool only and shows no card", () => {
+  const step = nodes.reschedule_read;
+  assert.ok(isModelStep(step));
+  assert.deepEqual(step.metadata.cinatra.tools, ["plane_work_items_list"]);
+  assert.equal(step.metadata.cinatra.riskClass, "read_only");
+  assert.equal(step.metadata.cinatra.publishes, false);
+  assert.ok(step.data.cinatra_llm?.preferredProvider);
+  assert.match(step.data.system, /Call `plane_work_items_list` exactly once, with no arguments/);
+  assert.match(step.data.system, /the number of items whose `naturalKey` is exactly `item_key`/);
+  assert.match(step.data.user, /\{\{ project_ref \}\}/);
+  assert.match(step.data.user, /\{\{ item_key \}\}/);
+  assert.deepEqual(step.inputs.map((i) => i.title), ["project_ref", "item_key"]);
+  assert.deepEqual(step.outputs.map((o) => o.title), ["outcome", "found", "key", "present_start", "present_due", "note"]);
+  assert.deepEqual(feeds("reschedule_read"), ["item_key from start.item_key", "project_ref from start.project_ref"]);
+});
+
+test("the reschedule answers rescheduled, the changed item and a summary, refused or failed with the reason", () => {
+  assert.deepEqual(feeds("reschedule_outcome"), [
+    "due_date from start.due_date",
+    "error from reschedule_item.error",
+    "item from reschedule_item.item",
+    "item_key from start.item_key",
+    "start_date from start.start_date",
+  ]);
+  assert.deepEqual(feeds("reschedule_items"), ["item_json from reschedule_json.output", "verdict from reschedule_outcome.output"]);
+  assert.deepEqual(feeds("reschedule_summary"), [
+    "due_date from start.due_date",
+    "error from reschedule_item.error",
+    "item_key from start.item_key",
+    "start_date from start.start_date",
+    "verdict from reschedule_outcome.output",
+  ]);
+  for (const [from, output] of [["reschedule_outcome", "outcome"], ["reschedule_items", "items"], ["reschedule_summary", "summary"]]) {
+    assert.ok(fed(from, "output", "end", output), `${from} -> ${output}`);
+  }
+  for (const step of ["reschedule_refused", "reschedule_plan_refused"]) {
+    assert.deepEqual(toStep(step), ["refuse_outcome"]);
+    assert.ok(fed(step, "output", "end", "summary"), step);
+  }
+  assert.deepEqual(toStep("reschedule_unread"), ["reschedule_unread_outcome"]);
+  assert.deepEqual(toStep("reschedule_unread_outcome"), ["end"]);
+  assert.ok(fed("reschedule_unread", "output", "end", "summary"));
+  assert.ok(fed("reschedule_unread_outcome", "output", "end", "outcome"));
+});
