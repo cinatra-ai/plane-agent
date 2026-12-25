@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 const flow = JSON.parse(readFileSync(new URL("../cinatra/oas.json", import.meta.url), "utf8"));
 const nodes = flow.$referenced_components;
 const start = nodes.start;
-const WRITE_TOOLS = ["plane_work_item_create", "plane_work_item_comment_add", "plane_work_item_close"];
+const WRITE_TOOLS = ["plane_work_item_create", "plane_work_item_update", "plane_work_item_comment_add", "plane_work_item_close"];
 
 const toStep = (from, branch) =>
   flow.control_flow_connections
@@ -136,7 +136,7 @@ function routeOf(projectRef) {
 
 test("read is a request of the flow, at the start and in the flow's inputs", () => {
   for (const input of [flow.inputs.find((i) => i.title === "request"), start.inputs.find((i) => i.title === "request")]) {
-    assert.deepEqual(input.json_schema.enum, ["set_up", "read", "comment", "close"]);
+    assert.deepEqual(input.json_schema.enum, ["set_up", "read", "comment", "reschedule", "close"]);
     assert.equal(input.default, "set_up");
     assert.match(input.description, /read \(/);
   }
@@ -144,8 +144,8 @@ test("read is a request of the flow, at the start and in the flow's inputs", () 
 
 test("the request branch takes the read road, and only a request that is named", () => {
   const branch = nodes.request_branch;
-  assert.deepEqual(branch.branches, ["default", "set_up", "read", "comment", "close"]);
-  assert.deepEqual(branch.mapping, { set_up: "set_up", read: "read", comment: "comment", close: "close" });
+  assert.deepEqual(branch.branches, ["default", "set_up", "read", "comment", "reschedule", "close"]);
+  assert.deepEqual(branch.mapping, { set_up: "set_up", read: "read", comment: "comment", reschedule: "reschedule", close: "close" });
   assert.deepEqual(toStep("request_branch", "read"), ["read_check"]);
 });
 
@@ -256,7 +256,7 @@ test("a refused read answers the outcome refused, with the reason as its summary
     (e) => e.source_node.$component_ref === "read_check" && e.source_output === "output"
       && e.destination_node.$component_ref === "read_refused" && e.destination_input === "reason",
   ), "the check's answer is the reason");
-  assert.match(nodes.refuse_summary.template, /not one of set_up, read, comment or close/);
+  assert.match(nodes.refuse_summary.template, /not one of set_up, read, comment, reschedule or close/);
 });
 
 test("the read step's answer reaches the end of the flow, and the refusal's summary too", () => {
