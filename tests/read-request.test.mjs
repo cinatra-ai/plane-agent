@@ -33,8 +33,9 @@ function reachableFrom(first) {
 // --- an evaluator for the template nodes of this flow -----------------------
 // The check and the refusal are template nodes, so what they do is what the
 // template text computes. This evaluates the constructs these templates use
-// (set, for, if/elif/else, `|length`, `|tojson`, `not in`, `==`, namespace) and
-// refuses any other construct, so a template that grows one fails loudly here.
+// (set, for, if/elif/else, `|length`, `|tojson`, `|reject("in", x)|list|length`,
+// `not in`, `==`, `or`) and refuses any other construct, so a template that
+// grows one fails loudly here.
 function renderTemplate(source, vars) {
   const tokens = [];
   const re = /\{#[\s\S]*?#\}|\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\}/g;
@@ -57,10 +58,12 @@ function renderTemplate(source, vars) {
   const inner = (raw) => raw.slice(2, -2).replace(/^-/, "").replace(/-$/, "").trim();
   const toJs = (expr) => {
     let js = expr.trim();
-    js = js.replace(/^namespace\(([\s\S]*)\)$/, (_, kwargs) => "({" + kwargs.replace(/(\w+)=(?!=)/g, "$1:") + "})");
+    js = js.replace(/(\w+)\|reject\("in", (\w+)\)\|list\|length/g, "[...$1].filter((c) => !$2.includes(c)).length");
     js = js.replace(/(\w+)\|length/g, "$1.length").replace(/(\w+)\|tojson/g, "JSON.stringify($1)");
     js = js.replace(/(\w+)\s+not in\s+(\w+)/g, "!$2.includes($1)").replace(/==/g, "===");
-    if (/[|~]/.test(js.replace(/"[^"]*"/g, '""'))) throw new Error(`unsupported template construct: ${expr}`);
+    js = js.replace(/\bor\b/g, "||");
+    // `||` is the translated `or`; a single `|` is a filter this evaluator does not know.
+    if (/[|~]/.test(js.replace(/"[^"]*"/g, '""').replace(/\|\|/g, ""))) throw new Error(`unsupported template construct: ${expr}`);
     return js;
   };
   const scope = { ...vars };

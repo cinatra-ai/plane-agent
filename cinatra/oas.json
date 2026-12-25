@@ -1722,7 +1722,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{#- pyagentspec-input-hint: {{ project_ref }} {{ item_key }} {{ comment }} -#}{%- set ref_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-\" -%}{%- set id_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-\" -%}{%- set ns = namespace(ref_bad=(project_ref|length == 0), id_bad=false) -%}{%- for ch in project_ref %}{% if ch not in ref_chars %}{% set ns.ref_bad = true %}{% endif %}{% endfor -%}{%- set prefix = project_ref ~ \"/\" -%}{%- set task_id = item_key[prefix|length:] if item_key.startswith(prefix) else \"\" -%}{%- if task_id|length == 0 %}{% set ns.id_bad = true %}{% endif -%}{%- for ch in task_id %}{% if ch not in id_chars %}{% set ns.id_bad = true %}{% endif %}{% endfor -%}{%- if ns.ref_bad -%}the project reference {{ project_ref|tojson }} is empty or holds a character other than letters, digits and . _ : -; nothing was written to Plane{%- elif ns.id_bad -%}the work item key {{ item_key|tojson }} is not the project reference {{ project_ref|tojson }}, a slash and one task id of letters, digits and . _ - only; nothing was written to Plane{%- elif comment|trim|length == 0 -%}the comment is empty; nothing was written to Plane{%- else -%}ok{%- endif -%}",
+      "template": "{#- pyagentspec-input-hint: {{ project_ref }} {{ item_key }} {{ comment }} -#}{%- set ref_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-\" -%}{%- set id_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-\" -%}{%- set prefix = project_ref ~ \"/\" -%}{%- set task_id = item_key[prefix|length:] if item_key[:prefix|length] == prefix else \"\" -%}{%- if project_ref|length == 0 or project_ref|reject(\"in\", ref_chars)|list|length > 0 -%}the project reference {{ project_ref|tojson }} is empty or holds a character other than letters, digits and . _ : -; nothing was written to Plane{%- elif task_id|length == 0 or task_id|reject(\"in\", id_chars)|list|length > 0 -%}the work item key {{ item_key|tojson }} is not the project reference {{ project_ref|tojson }}, a slash and one task id of letters, digits and . _ - only; nothing was written to Plane{%- elif comment|trim|length == 0 -%}the comment is empty; nothing was written to Plane{%- else -%}ok{%- endif -%}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -1866,7 +1866,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ error }} {{ item_key }} #}{% if error %}the comment was not added to {{ item_key|tojson }}: {{ error.code }}: {{ error.message }}{% else %}the comment was added to the work item {{ item_key|tojson }}{% endif %}",
+      "template": "{# pyagentspec-input-hint: {{ error }} {{ item_key }} #}{% if error %}the comment was not added to {{ item_key|tojson }}: {{ error.code if error is mapping and \"code\" in error else \"unknown\" }}: {{ error.message if error is mapping and \"message\" in error else \"no reason was given\" }}{% else %}the comment was added to the work item {{ item_key|tojson }}{% endif %}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -1938,7 +1938,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{#- pyagentspec-input-hint: {{ project_ref }} {{ item_key }} {{ close_as }} -#}{%- set ref_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-\" -%}{%- set id_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-\" -%}{%- set ns = namespace(ref_bad=(project_ref|length == 0), id_bad=false) -%}{%- for ch in project_ref %}{% if ch not in ref_chars %}{% set ns.ref_bad = true %}{% endif %}{% endfor -%}{%- set prefix = project_ref ~ \"/\" -%}{%- set task_id = item_key[prefix|length:] if item_key.startswith(prefix) else \"\" -%}{%- if task_id|length == 0 %}{% set ns.id_bad = true %}{% endif -%}{%- for ch in task_id %}{% if ch not in id_chars %}{% set ns.id_bad = true %}{% endif %}{% endfor -%}{%- if ns.ref_bad -%}the project reference {{ project_ref|tojson }} is empty or holds a character other than letters, digits and . _ : -; nothing was written to Plane{%- elif ns.id_bad -%}the work item key {{ item_key|tojson }} is not the project reference {{ project_ref|tojson }}, a slash and one task id of letters, digits and . _ - only; nothing was written to Plane{%- elif close_as not in [\"done\", \"cancelled\"] -%}close_as {{ close_as|tojson }} is neither done nor cancelled; nothing was written to Plane{%- else -%}ok{%- endif -%}",
+      "template": "{#- pyagentspec-input-hint: {{ project_ref }} {{ item_key }} {{ close_as }} -#}{%- set ref_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-\" -%}{%- set id_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-\" -%}{%- set prefix = project_ref ~ \"/\" -%}{%- set task_id = item_key[prefix|length:] if item_key[:prefix|length] == prefix else \"\" -%}{%- if project_ref|length == 0 or project_ref|reject(\"in\", ref_chars)|list|length > 0 -%}the project reference {{ project_ref|tojson }} is empty or holds a character other than letters, digits and . _ : -; nothing was written to Plane{%- elif task_id|length == 0 or task_id|reject(\"in\", id_chars)|list|length > 0 -%}the work item key {{ item_key|tojson }} is not the project reference {{ project_ref|tojson }}, a slash and one task id of letters, digits and . _ - only; nothing was written to Plane{%- elif close_as not in [\"done\", \"cancelled\"] -%}close_as {{ close_as|tojson }} is neither done nor cancelled; nothing was written to Plane{%- else -%}ok{%- endif -%}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -2125,7 +2125,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ error }} {{ item_key }} {{ close_as }} #}{% if error %}the work item {{ item_key|tojson }} was not closed: {{ error.code }}: {{ error.message }}{% else %}the work item {{ item_key|tojson }} was closed as {{ close_as }}{% endif %}",
+      "template": "{# pyagentspec-input-hint: {{ error }} {{ item_key }} {{ close_as }} #}{% if error %}the work item {{ item_key|tojson }} was not closed: {{ error.code if error is mapping and \"code\" in error else \"unknown\" }}: {{ error.message if error is mapping and \"message\" in error else \"no reason was given\" }}{% else %}the work item {{ item_key|tojson }} was closed as {{ close_as }}{% endif %}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -2265,7 +2265,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{#- pyagentspec-input-hint: {{ project_ref }} -#}{%- set ref_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-\" -%}{%- set ns = namespace(ref_bad=(project_ref|length == 0)) -%}{%- for ch in project_ref %}{% if ch not in ref_chars %}{% set ns.ref_bad = true %}{% endif %}{% endfor -%}{%- if ns.ref_bad -%}the project reference {{ project_ref|tojson }} is empty or holds a character other than letters, digits and . _ : -; nothing was read from Plane{%- else -%}ok{%- endif -%}",
+      "template": "{#- pyagentspec-input-hint: {{ project_ref }} -#}{%- set ref_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-\" -%}{%- if project_ref|length == 0 or project_ref|reject(\"in\", ref_chars)|list|length > 0 -%}the project reference {{ project_ref|tojson }} is empty or holds a character other than letters, digits and . _ : -; nothing was read from Plane{%- else -%}ok{%- endif -%}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },

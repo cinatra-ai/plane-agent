@@ -68,8 +68,8 @@ for (const [check, gate, write] of [
     const template = nodes[check].template;
     // The suffix after "<project_ref>/" is read character by character against
     // letters, digits and . _ - (no "/" and no ":"), the set-up step's task-id rule.
-    assert.match(template, /item_key\.startswith\(prefix\)/);
+    assert.match(template, /item_key\[:prefix\|length\] == prefix/);
     assert.match(template, /set id_chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\._-"/);
-    assert.match(template, /for ch in task_id/);
+    assert.match(template, /task_id\|reject\("in", id_chars\)\|list\|length > 0/);
   });
 }
