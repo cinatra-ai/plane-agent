@@ -33,9 +33,11 @@ for (const [stepId, tool, args] of [
     assert.equal(meta.riskClass, "write");
     assert.equal(meta.tools, undefined);
     // Every argument is a text row of the card, so the host builds it from the released value.
+    // The reschedule card has one row more, which is shown only: the dates now and after.
     const rowInputs = meta.publishRows.map((row) => row.input).sort();
     const argInputs = Object.values(args).map((v) => v.replace(/[{} ]/g, "")).sort();
-    assert.deepEqual(rowInputs, argInputs);
+    const shownOnly = stepId === "reschedule_item" ? ["date_change"] : [];
+    assert.deepEqual(rowInputs, [...argInputs, ...shownOnly].sort());
     for (const row of meta.publishRows) assert.equal(row.kind ?? "text", "text");
   });
 }
@@ -51,7 +53,7 @@ test("no model step is offered a Plane write tool", () => {
 for (const [check, gate, write] of [
   ["comment_check", "comment_gate", "comment_item"],
   ["close_check", "close_gate", "close_item"],
-  ["reschedule_check", "reschedule_gate", "reschedule_json"],
+  ["reschedule_check", "reschedule_gate", "reschedule_read"],
 ]) {
   test(`${write} is reached only through ${check} answering ok`, () => {
     const request = check.split("_")[0];
@@ -108,24 +110,67 @@ test("the card holds the key and only the dates that are given, built without a 
   assert.equal(flow.control_flow_connections.filter((e) => e.to_node.$component_ref === "reschedule_item").length, 1);
 });
 
-// Breaks if an empty change, a malformed date or a due date before the start
-// date could reach the publish card.
-test("the reschedule check refuses no date, a malformed date and a due date before the start date", () => {
-  const template = nodes.reschedule_check.template;
-  assert.match(template, /start_date\|length == 0 and due_date\|length == 0 -%\}neither start_date nor due_date is given/);
-  for (const name of ["start_date", "due_date"]) {
-    assert.ok(template.includes(`${name}|length != 10 or ${name}[4] != "-" or ${name}[7] != "-"`), name);
-    assert.ok(template.includes(`${name} {{ ${name}|tojson }} is not a date in the form YYYY-MM-DD`), name);
-    assert.ok(fed("start", name, "reschedule_check", name), name);
+// Breaks if the card can be reached without the check, the read of the present
+// dates and the check of the resulting pair. What the templates compute on this
+// road is tested in read-request.test.mjs, which renders them.
+test("the card is reached only through the check, the read and the date check", () => {
+  for (const [from, branch, to] of [
+    ["reschedule_check", undefined, "reschedule_gate"],
+    ["reschedule_gate", "ok", "reschedule_read"],
+    ["reschedule_read", undefined, "reschedule_read_gate"],
+    ["reschedule_read_gate", "ok", "reschedule_present"],
+    ["reschedule_read_gate", "default", "reschedule_unread"],
+    ["reschedule_present", undefined, "reschedule_plan"],
+    ["reschedule_plan", undefined, "reschedule_plan_gate"],
+    ["reschedule_plan_gate", "ok", "reschedule_dates"],
+    ["reschedule_plan_gate", "default", "reschedule_plan_refused"],
+    ["reschedule_dates", undefined, "reschedule_json"],
+    ["reschedule_json", undefined, "reschedule_item"],
+  ]) {
+    assert.deepEqual(toStep(from, branch), [to], `${from} ${branch ?? ""}`);
   }
-  assert.match(template, /due_date < start_date -%\}the due date/);
+  for (const id of ["reschedule_read", "reschedule_present", "reschedule_dates", "reschedule_json", "reschedule_item"]) {
+    assert.equal(flow.control_flow_connections.filter((e) => e.to_node.$component_ref === id).length, 1, id);
+  }
+  assert.deepEqual(nodes.reschedule_read_gate.mapping, { read: "ok" });
+  assert.deepEqual(nodes.reschedule_plan_gate.mapping, { ok: "ok" });
+  for (const name of ["start_date", "due_date"]) {
+    for (const step of ["reschedule_check", "reschedule_plan", "reschedule_dates"]) {
+      assert.ok(fed("start", name, step, name), `${step} ${name}`);
+    }
+  }
+  assert.ok(fed("reschedule_read", "outcome", "reschedule_read_gate", "check"));
+  assert.ok(fed("reschedule_read", "lines", "reschedule_present", "lines"));
+  assert.ok(fed("reschedule_present", "output", "reschedule_plan", "present"));
+  assert.ok(fed("reschedule_present", "output", "reschedule_dates", "present"));
+  assert.ok(fed("reschedule_plan", "output", "reschedule_plan_gate", "check"));
+  assert.ok(fed("reschedule_dates", "output", "reschedule_item", "date_change"));
 });
 
-test("the reschedule answers rescheduled, the changed item and a summary, or refused with the reason", () => {
+// Breaks if the read before the card could write, or names other inputs than it declares.
+test("the read before a change of dates is offered the list tool only and shows no card", () => {
+  const step = nodes.reschedule_read;
+  assert.ok(isModelStep(step));
+  assert.deepEqual(step.metadata.cinatra.tools, ["plane_work_items_list"]);
+  assert.equal(step.metadata.cinatra.riskClass, "read_only");
+  assert.equal(step.metadata.cinatra.publishes, false);
+  assert.ok(step.data.cinatra_llm?.preferredProvider);
+  assert.match(step.data.system, /Call `plane_work_items_list` exactly once, with no arguments/);
+  assert.match(step.data.user, /\{\{ project_ref \}\}/);
+  assert.deepEqual(step.inputs.map((i) => i.title), ["project_ref"]);
+  assert.ok(fed("start", "project_ref", "reschedule_read", "project_ref"));
+});
+
+test("the reschedule answers rescheduled, the changed item and a summary, refused or failed with the reason", () => {
   for (const [from, output] of [["reschedule_outcome", "outcome"], ["reschedule_items", "items"], ["reschedule_summary", "summary"]]) {
     assert.ok(fed(from, "output", "end", output), `${from} -> ${output}`);
   }
-  assert.match(nodes.reschedule_outcome.template, /\{% if error %\}failed\{% else %\}rescheduled\{% endif %\}/);
-  assert.deepEqual(toStep("reschedule_refused"), ["refuse_outcome"]);
-  assert.ok(fed("reschedule_refused", "output", "end", "summary"));
+  for (const step of ["reschedule_refused", "reschedule_plan_refused"]) {
+    assert.deepEqual(toStep(step), ["refuse_outcome"]);
+    assert.ok(fed(step, "output", "end", "summary"), step);
+  }
+  assert.deepEqual(toStep("reschedule_unread"), ["reschedule_unread_outcome"]);
+  assert.deepEqual(toStep("reschedule_unread_outcome"), ["end"]);
+  assert.ok(fed("reschedule_unread", "output", "end", "summary"));
+  assert.ok(fed("reschedule_unread_outcome", "output", "end", "outcome"));
 });

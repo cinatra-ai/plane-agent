@@ -33,8 +33,9 @@ function reachableFrom(first) {
 // --- an evaluator for the template nodes of this flow -----------------------
 // The check and the refusal are template nodes, so what they do is what the
 // template text computes. This evaluates the constructs these templates use
-// (set, for, if/elif/else, `|length`, `|tojson`, `not in`, `==`, namespace) and
-// refuses any other construct, so a template that grows one fails loudly here.
+// (set, for, if/elif/else, inline if, `|length`, `|tojson`, `|int`, slices,
+// `~`, `not`, `and`, `or`, `not in`, namespace, startswith, split, strip) and
+// refuses any other filter, so a template that grows one fails loudly here.
 function renderTemplate(source, vars) {
   const tokens = [];
   const re = /\{#[\s\S]*?#\}|\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\}/g;
@@ -57,10 +58,20 @@ function renderTemplate(source, vars) {
   const inner = (raw) => raw.slice(2, -2).replace(/^-/, "").replace(/-$/, "").trim();
   const toJs = (expr) => {
     let js = expr.trim();
+    const inline = /^([\s\S]+?)\s+if\s+([\s\S]+?)\s+else\s+([\s\S]+)$/.exec(js);
+    if (inline) return `((${toJs(inline[2])}) ? (${toJs(inline[1])}) : (${toJs(inline[3])}))`;
     js = js.replace(/^namespace\(([\s\S]*)\)$/, (_, kwargs) => "({" + kwargs.replace(/(\w+)=(?!=)/g, "$1:") + "})");
-    js = js.replace(/(\w+)\|length/g, "$1.length").replace(/(\w+)\|tojson/g, "JSON.stringify($1)");
-    js = js.replace(/(\w+)\s+not in\s+(\w+)/g, "!$2.includes($1)").replace(/==/g, "===");
-    if (/[|~]/.test(js.replace(/"[^"]*"/g, '""'))) throw new Error(`unsupported template construct: ${expr}`);
+    js = js.replace(/\[(\w+)\]\|tojson/g, "JSON.stringify([$1])");
+    js = js.replace(/([\w.]+)\|length/g, "$1.length").replace(/([\w.]+)\|tojson/g, "JSON.stringify($1)");
+    js = js.replace(/([\w.]+)\[([\w.]*):([\w.]*)\]/g, (_, name, a, b) => `${name}.slice(${a || 0}${b ? `, ${b}` : ""})`);
+    js = js.replace(/([\w.]+\.slice\([^()]*\))\|int/g, "Number($1)");
+    js = js.replace(/(\w+)\s+not in\s+(\w+|"[^"]*")/g, "!$2.includes($1)");
+    // operators and method names, outside the string literals only
+    js = js.split(/("(?:[^"\\]|\\.)*")/).map((part, index) => (index % 2 === 1 ? part : part
+      .replace(/\bnot\s+/g, "!").replace(/\band\b/g, "&&").replace(/\bor\b/g, "||")
+      .replace(/~/g, "+").replace(/==/g, "===").replace(/!=/g, "!==")
+      .replace(/\.startswith\(/g, ".startsWith(").replace(/\.strip\(\)/g, ".trim()"))).join("");
+    if (/(?<!\|)\|(?!\|)/.test(js.replace(/"(?:[^"\\]|\\.)*"/g, '""'))) throw new Error(`unsupported template construct: ${expr}`);
     return js;
   };
   const scope = { ...vars };
@@ -89,7 +100,7 @@ function renderTemplate(source, vars) {
         const closer = open === "if" ? "endif" : "endfor";
         assert.equal(inner(tokens[end].raw).split(/\s+/)[0], closer);
         if (open === "for") {
-          const m = /^for\s+(\w+)\s+in\s+(\w+)$/.exec(tag);
+          const m = /^for\s+(\w+)\s+in\s+([\s\S]+)$/.exec(tag);
           if (!m) throw new Error(`unsupported for: ${tag}`);
           for (const item of evaluate(m[2])) { scope[m[1]] = item; run(i + 1, end); }
         } else {
@@ -277,6 +288,159 @@ test("the read step's answer reaches the end of the flow, and the refusal's summ
 
 test("the read step names exactly the placeholders it declares as inputs", () => {
   const step = nodes.read_items;
+  const used = new Set([...JSON.stringify({ url: step.url, data: step.data }).matchAll(/\{\{\s*(\w+)\s*\}\}/g)]
+    .map((m) => m[1]).filter((name) => !/^[A-Z_][A-Z0-9_]*$/.test(name)));
+  assert.deepEqual([...used].sort(), step.inputs.map((i) => i.title).sort());
+});
+
+// --- the reschedule road: the check, the read and the date check before the card ----
+
+// What the flow does with one reschedule request. `lines`, `outcome` and `note`
+// stand for the answer of the model step; every other step is rendered from the
+// flow's own template.
+function reschedule({ item_key = "acme/build", start_date = "", due_date = "", lines = "acme/build 2026-05-01 2026-05-10", outcome = "read", note = "" }) {
+  const project_ref = "acme";
+  const checked = renderTemplate(nodes.reschedule_check.template, { project_ref, item_key, start_date, due_date });
+  if ((nodes.reschedule_gate.mapping[checked] ?? "default") !== "ok") {
+    return { road: "check", summary: renderTemplate(nodes.reschedule_refused.template, { reason: checked }) };
+  }
+  if ((nodes.reschedule_read_gate.mapping[outcome] ?? "default") !== "ok") {
+    return {
+      road: "read",
+      outcome: renderTemplate(nodes.reschedule_unread_outcome.template, {}),
+      summary: renderTemplate(nodes.reschedule_unread.template, { item_key, note }),
+    };
+  }
+  const present = renderTemplate(nodes.reschedule_present.template, { item_key, lines });
+  const planned = renderTemplate(nodes.reschedule_plan.template, { item_key, start_date, due_date, present });
+  if ((nodes.reschedule_plan_gate.mapping[planned] ?? "default") !== "ok") {
+    return { road: "dates", summary: renderTemplate(nodes.reschedule_plan_refused.template, { reason: planned }) };
+  }
+  return {
+    road: "card",
+    dates: renderTemplate(nodes.reschedule_dates.template, { start_date, due_date, present }),
+    item: JSON.parse(renderTemplate(nodes.reschedule_json.template, { item_key, start_date, due_date })),
+  };
+}
+
+const notADate = (name, value) => `${name} "${value}" is not a date in the form YYYY-MM-DD; nothing was written to Plane`;
+
+test("a day that is not in the calendar is refused before the read, for each of the two dates", () => {
+  for (const day of ["2027-02-29", "2100-02-29", "2026-13-40", "2026-00-10", "2026-01-00", "2026-01-32", "2026-04-31", "0000-01-01", "2026-5-01", "2026-05-1x"]) {
+    for (const name of ["start_date", "due_date"]) {
+      const result = reschedule({ [name]: day });
+      assert.equal(result.road, "check", `${name} ${day}`);
+      assert.equal(result.summary, notADate(name, day));
+    }
+  }
+});
+
+test("a leap day and the last day of a month pass as dates", () => {
+  for (const day of ["2028-02-29", "2000-02-29", "2027-02-28", "2026-04-30", "2026-12-31"]) {
+    const result = reschedule({ start_date: day, due_date: day, lines: "acme/build - -" });
+    assert.equal(result.road, "card", day);
+    assert.deepEqual(result.item, { naturalKey: "acme/build", startDate: day, dueDate: day });
+  }
+});
+
+test("no date, and two given dates in the wrong order, are refused before the read", () => {
+  assert.deepEqual(reschedule({}), { road: "check", summary: "neither start_date nor due_date is given; nothing was written to Plane" });
+  assert.deepEqual(reschedule({ start_date: "2026-05-02", due_date: "2026-05-01" }), {
+    road: "check",
+    summary: "the due date 2026-05-01 is before the start date 2026-05-02; nothing was written to Plane",
+  });
+});
+
+test("one new date that turns the order round against the date that stays is refused before the card", () => {
+  assert.deepEqual(reschedule({ start_date: "2026-05-11" }), {
+    road: "dates",
+    summary: "the due date 2026-05-10 would be before the start date 2026-05-11; nothing was written to Plane",
+  });
+  assert.deepEqual(reschedule({ due_date: "2026-04-30" }), {
+    road: "dates",
+    summary: "the due date 2026-04-30 would be before the start date 2026-05-01; nothing was written to Plane",
+  });
+});
+
+test("the card shows each date as it is and as it will be, and holds only the given dates", () => {
+  assert.deepEqual(reschedule({ start_date: "2026-05-10" }), {
+    road: "card",
+    dates: "start date: 2026-05-01 now, 2026-05-10 after the change; due date: 2026-05-10 now, 2026-05-10 after the change",
+    item: { naturalKey: "acme/build", startDate: "2026-05-10" },
+  });
+  assert.deepEqual(reschedule({ due_date: "2026-05-20" }), {
+    road: "card",
+    dates: "start date: 2026-05-01 now, 2026-05-01 after the change; due date: 2026-05-10 now, 2026-05-20 after the change",
+    item: { naturalKey: "acme/build", dueDate: "2026-05-20" },
+  });
+  assert.deepEqual(reschedule({ start_date: "2026-06-01", due_date: "2026-06-09" }), {
+    road: "card",
+    dates: "start date: 2026-05-01 now, 2026-06-01 after the change; due date: 2026-05-10 now, 2026-06-09 after the change",
+    item: { naturalKey: "acme/build", startDate: "2026-06-01", dueDate: "2026-06-09" },
+  });
+  assert.equal(
+    reschedule({ start_date: "2026-06-01", lines: "acme/build - -" }).dates,
+    "start date: none now, 2026-06-01 after the change; due date: none now, none after the change",
+  );
+});
+
+test("the line of the named key is picked, never a line whose key only begins with it", () => {
+  const lines = "acme/build-2 2026-01-01 2026-01-02\nacme/build 2026-05-01 2026-05-10\r\nacme/buil 2027-01-01 2027-01-02";
+  const result = reschedule({ due_date: "2026-05-20", lines });
+  assert.equal(result.road, "card");
+  assert.match(result.dates, /^start date: 2026-05-01 now/);
+});
+
+test("an item that is not found, found twice or read without dates ends refused before the card", () => {
+  const given = { due_date: "2026-05-20" };
+  for (const lines of ["", "acme/build-2 2026-01-01 2026-01-02"]) {
+    assert.deepEqual(reschedule({ ...given, lines }), {
+      road: "dates",
+      summary: 'no work item with the key "acme/build" was found in the Plane project; nothing was written to Plane',
+    });
+  }
+  assert.deepEqual(reschedule({ ...given, lines: "acme/build - -\nacme/build - -" }), {
+    road: "dates",
+    summary: 'more than one work item with the key "acme/build" was found in the Plane project; nothing was written to Plane',
+  });
+  for (const lines of ["acme/build", "acme/build 2026-05-01", "acme/build null null", "acme/build 2026-05-01T00:00:00Z -"]) {
+    assert.deepEqual(reschedule({ ...given, lines }), {
+      road: "dates",
+      summary: 'the present dates of the work item "acme/build" could not be read as dates; nothing was written to Plane',
+    }, lines);
+  }
+});
+
+test("a read that failed ends failed before the card, with the read's error", () => {
+  for (const outcome of ["failed", "", "Read"]) {
+    assert.deepEqual(reschedule({ due_date: "2026-05-20", outcome, note: "transport: Plane is down" }), {
+      road: "read",
+      outcome: "failed",
+      summary: 'the work item "acme/build" could not be read, so nothing was written to Plane: transport: Plane is down',
+    });
+  }
+});
+
+test("the changed item is answered as the items, and an error gives none", () => {
+  const item = { naturalKey: "acme/build", startDate: "2026-05-01", dueDate: "2026-05-20" };
+  const error = { code: "conflict", message: "changed meanwhile" };
+  assert.deepEqual(JSON.parse(renderTemplate(nodes.reschedule_items.template, { item, error: null })), [item]);
+  assert.equal(renderTemplate(nodes.reschedule_items.template, { item: null, error }), "[]");
+  assert.equal(renderTemplate(nodes.reschedule_items.template, { item: null, error: null }), "[]");
+  assert.equal(renderTemplate(nodes.reschedule_outcome.template, { error: null }), "rescheduled");
+  assert.equal(renderTemplate(nodes.reschedule_outcome.template, { error }), "failed");
+  assert.equal(
+    renderTemplate(nodes.reschedule_summary.template, { item, error: null, item_key: "acme/build" }),
+    'the work item "acme/build" now has the start date 2026-05-01 and the due date 2026-05-20',
+  );
+  assert.equal(
+    renderTemplate(nodes.reschedule_summary.template, { item: null, error, item_key: "acme/build" }),
+    'the dates of the work item "acme/build" were not moved: conflict: changed meanwhile',
+  );
+});
+
+test("the publish step names exactly the values it declares as inputs", () => {
+  const step = nodes.reschedule_item;
   const used = new Set([...JSON.stringify({ url: step.url, data: step.data }).matchAll(/\{\{\s*(\w+)\s*\}\}/g)]
     .map((m) => m[1]).filter((name) => !/^[A-Z_][A-Z0-9_]*$/.test(name)));
   assert.deepEqual([...used].sort(), step.inputs.map((i) => i.title).sort());
