@@ -3,7 +3,7 @@
   "component_type": "Flow",
   "id": "plane-agent-flow",
   "name": "Plane",
-  "description": "The Plane agent: takes one request at a time from a person or from another agent (the project manager agent starts it through the agent run tool). Set up: sets up a project in the configured Plane project from a Cinatra project template (one work item per task, with its start and due dates counted from the anchor date, its dependencies and the assignees for the roles the template states) and reports the project's work items back. Read: reports the project's work items as Plane holds them now, and writes nothing. Comment: adds a plain-text comment to one work item of the project. Close: closes one work item of the project as done or cancelled. Every write is released by a person on the application's publish card first and is sent without a model, exactly as released.",
+  "description": "The Plane agent: takes one request at a time from a person or from another agent (the project manager agent starts it through the agent run tool). Set up: sets up a project in the configured Plane project from a Cinatra project template (one work item per task, with its start and due dates counted from the anchor date, its dependencies and the assignees for the roles the template states) and reports the project's work items back. Read: reports the project's work items as Plane holds them now, and writes nothing. Comment: adds a plain-text comment to one work item of the project. Reschedule: moves the start date, the due date or both of one work item of the project. Close: closes one work item of the project as done or cancelled. Every write is released by a person on the application's publish card first and is sent without a model, exactly as released.",
   "metadata": {
     "cinatra": {
       "type": "flow",
@@ -24,11 +24,12 @@
           "set_up",
           "read",
           "comment",
+          "reschedule",
           "close"
         ]
       },
       "default": "set_up",
-      "description": "What to do: set_up (set the project up from a project template), read (report the project's work items as Plane holds them now; it writes nothing), comment (add a comment to one work item) or close (close one work item)."
+      "description": "What to do: set_up (set the project up from a project template), read (report the project's work items as Plane holds them now; it writes nothing), comment (add a comment to one work item), reschedule (move the dates of one work item) or close (close one work item)."
     },
     {
       "title": "template_artifact_id",
@@ -63,7 +64,7 @@
       "title": "item_key",
       "type": "string",
       "default": "",
-      "description": "Comment and close only: the natural key of the work item, as the set-up report gives it (<project_ref>/<task id>)."
+      "description": "Comment, reschedule and close only: the natural key of the work item, as the set-up report gives it (<project_ref>/<task id>)."
     },
     {
       "title": "comment",
@@ -82,6 +83,18 @@
       },
       "default": "done",
       "description": "Close only: close the work item as done (the default) or cancelled."
+    },
+    {
+      "title": "start_date",
+      "type": "string",
+      "default": "",
+      "description": "Reschedule only: the work item's new start date, in YYYY-MM-DD format. Leave blank to keep the start date it has."
+    },
+    {
+      "title": "due_date",
+      "type": "string",
+      "default": "",
+      "description": "Reschedule only: the work item's new due date, in YYYY-MM-DD format. Leave blank to keep the due date it has."
     },
     {
       "title": "cinatra_run_id",
@@ -160,6 +173,57 @@
     },
     {
       "$component_ref": "comment_refused"
+    },
+    {
+      "$component_ref": "reschedule_check"
+    },
+    {
+      "$component_ref": "reschedule_gate"
+    },
+    {
+      "$component_ref": "reschedule_read"
+    },
+    {
+      "$component_ref": "reschedule_read_gate"
+    },
+    {
+      "$component_ref": "reschedule_unread"
+    },
+    {
+      "$component_ref": "reschedule_unread_outcome"
+    },
+    {
+      "$component_ref": "reschedule_present"
+    },
+    {
+      "$component_ref": "reschedule_plan"
+    },
+    {
+      "$component_ref": "reschedule_plan_gate"
+    },
+    {
+      "$component_ref": "reschedule_plan_refused"
+    },
+    {
+      "$component_ref": "reschedule_dates"
+    },
+    {
+      "$component_ref": "reschedule_json"
+    },
+    {
+      "$component_ref": "reschedule_item"
+    },
+    {
+      "$component_ref": "reschedule_outcome"
+    },
+    {
+      "$component_ref": "reschedule_items"
+    },
+    {
+      "$component_ref": "reschedule_summary"
+    },
+    {
+      "$component_ref": "reschedule_refused"
     },
     {
       "$component_ref": "close_check"
@@ -287,6 +351,237 @@
         "$component_ref": "comment_check"
       },
       "from_branch": "comment"
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "request_branch_reschedule_to_reschedule_check",
+      "from_node": {
+        "$component_ref": "request_branch"
+      },
+      "to_node": {
+        "$component_ref": "reschedule_check"
+      },
+      "from_branch": "reschedule"
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "reschedule_check_to_reschedule_gate",
+      "from_node": {
+        "$component_ref": "reschedule_check"
+      },
+      "to_node": {
+        "$component_ref": "reschedule_gate"
+      },
+      "from_branch": null
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "reschedule_gate_ok_to_reschedule_read",
+      "from_node": {
+        "$component_ref": "reschedule_gate"
+      },
+      "to_node": {
+        "$component_ref": "reschedule_read"
+      },
+      "from_branch": "ok"
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "reschedule_read_to_reschedule_read_gate",
+      "from_node": {
+        "$component_ref": "reschedule_read"
+      },
+      "to_node": {
+        "$component_ref": "reschedule_read_gate"
+      },
+      "from_branch": null
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "reschedule_read_gate_ok_to_reschedule_present",
+      "from_node": {
+        "$component_ref": "reschedule_read_gate"
+      },
+      "to_node": {
+        "$component_ref": "reschedule_present"
+      },
+      "from_branch": "ok"
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "reschedule_read_gate_default_to_reschedule_unread",
+      "from_node": {
+        "$component_ref": "reschedule_read_gate"
+      },
+      "to_node": {
+        "$component_ref": "reschedule_unread"
+      },
+      "from_branch": "default"
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "reschedule_unread_to_reschedule_unread_outcome",
+      "from_node": {
+        "$component_ref": "reschedule_unread"
+      },
+      "to_node": {
+        "$component_ref": "reschedule_unread_outcome"
+      },
+      "from_branch": null
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "reschedule_unread_outcome_to_end",
+      "from_node": {
+        "$component_ref": "reschedule_unread_outcome"
+      },
+      "to_node": {
+        "$component_ref": "end"
+      },
+      "from_branch": null
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "reschedule_present_to_reschedule_plan",
+      "from_node": {
+        "$component_ref": "reschedule_present"
+      },
+      "to_node": {
+        "$component_ref": "reschedule_plan"
+      },
+      "from_branch": null
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "reschedule_plan_to_reschedule_plan_gate",
+      "from_node": {
+        "$component_ref": "reschedule_plan"
+      },
+      "to_node": {
+        "$component_ref": "reschedule_plan_gate"
+      },
+      "from_branch": null
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "reschedule_plan_gate_ok_to_reschedule_dates",
+      "from_node": {
+        "$component_ref": "reschedule_plan_gate"
+      },
+      "to_node": {
+        "$component_ref": "reschedule_dates"
+      },
+      "from_branch": "ok"
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "reschedule_plan_gate_default_to_reschedule_plan_refused",
+      "from_node": {
+        "$component_ref": "reschedule_plan_gate"
+      },
+      "to_node": {
+        "$component_ref": "reschedule_plan_refused"
+      },
+      "from_branch": "default"
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "reschedule_plan_refused_to_refuse_outcome",
+      "from_node": {
+        "$component_ref": "reschedule_plan_refused"
+      },
+      "to_node": {
+        "$component_ref": "refuse_outcome"
+      },
+      "from_branch": null
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "reschedule_dates_to_reschedule_json",
+      "from_node": {
+        "$component_ref": "reschedule_dates"
+      },
+      "to_node": {
+        "$component_ref": "reschedule_json"
+      },
+      "from_branch": null
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "reschedule_gate_default_to_reschedule_refused",
+      "from_node": {
+        "$component_ref": "reschedule_gate"
+      },
+      "to_node": {
+        "$component_ref": "reschedule_refused"
+      },
+      "from_branch": "default"
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "reschedule_json_to_reschedule_item",
+      "from_node": {
+        "$component_ref": "reschedule_json"
+      },
+      "to_node": {
+        "$component_ref": "reschedule_item"
+      },
+      "from_branch": null
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "reschedule_item_to_reschedule_outcome",
+      "from_node": {
+        "$component_ref": "reschedule_item"
+      },
+      "to_node": {
+        "$component_ref": "reschedule_outcome"
+      },
+      "from_branch": null
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "reschedule_outcome_to_reschedule_items",
+      "from_node": {
+        "$component_ref": "reschedule_outcome"
+      },
+      "to_node": {
+        "$component_ref": "reschedule_items"
+      },
+      "from_branch": null
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "reschedule_items_to_reschedule_summary",
+      "from_node": {
+        "$component_ref": "reschedule_items"
+      },
+      "to_node": {
+        "$component_ref": "reschedule_summary"
+      },
+      "from_branch": null
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "reschedule_summary_to_end",
+      "from_node": {
+        "$component_ref": "reschedule_summary"
+      },
+      "to_node": {
+        "$component_ref": "end"
+      },
+      "from_branch": null
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "reschedule_refused_to_refuse_outcome",
+      "from_node": {
+        "$component_ref": "reschedule_refused"
+      },
+      "to_node": {
+        "$component_ref": "refuse_outcome"
+      },
+      "from_branch": null
     },
     {
       "component_type": "ControlFlowEdge",
@@ -946,6 +1241,30 @@
     },
     {
       "component_type": "DataFlowEdge",
+      "name": "comment_item_naturalKey_to_comment_outcome_natural_key",
+      "source_node": {
+        "$component_ref": "comment_item"
+      },
+      "source_output": "naturalKey",
+      "destination_node": {
+        "$component_ref": "comment_outcome"
+      },
+      "destination_input": "natural_key"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "comment_item_comment_to_comment_outcome_added_comment",
+      "source_node": {
+        "$component_ref": "comment_item"
+      },
+      "source_output": "comment",
+      "destination_node": {
+        "$component_ref": "comment_outcome"
+      },
+      "destination_input": "added_comment"
+    },
+    {
+      "component_type": "DataFlowEdge",
       "name": "comment_item_error_to_comment_outcome_error",
       "source_node": {
         "$component_ref": "comment_item"
@@ -955,6 +1274,30 @@
         "$component_ref": "comment_outcome"
       },
       "destination_input": "error"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_item_key_to_comment_outcome_item_key",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "item_key",
+      "destination_node": {
+        "$component_ref": "comment_outcome"
+      },
+      "destination_input": "item_key"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "comment_outcome_output_to_comment_summary_verdict",
+      "source_node": {
+        "$component_ref": "comment_outcome"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "comment_summary"
+      },
+      "destination_input": "verdict"
     },
     {
       "component_type": "DataFlowEdge",
@@ -1114,6 +1457,18 @@
     },
     {
       "component_type": "DataFlowEdge",
+      "name": "close_item_item_to_close_outcome_item",
+      "source_node": {
+        "$component_ref": "close_item"
+      },
+      "source_output": "item",
+      "destination_node": {
+        "$component_ref": "close_outcome"
+      },
+      "destination_input": "item"
+    },
+    {
+      "component_type": "DataFlowEdge",
       "name": "close_item_error_to_close_outcome_error",
       "source_node": {
         "$component_ref": "close_item"
@@ -1126,27 +1481,75 @@
     },
     {
       "component_type": "DataFlowEdge",
-      "name": "close_item_item_to_close_items_item",
+      "name": "start_item_key_to_close_outcome_item_key",
       "source_node": {
-        "$component_ref": "close_item"
+        "$component_ref": "start"
       },
-      "source_output": "item",
+      "source_output": "item_key",
       "destination_node": {
-        "$component_ref": "close_items"
+        "$component_ref": "close_outcome"
       },
-      "destination_input": "item"
+      "destination_input": "item_key"
     },
     {
       "component_type": "DataFlowEdge",
-      "name": "close_item_error_to_close_items_error",
+      "name": "start_close_as_to_close_outcome_close_as",
       "source_node": {
-        "$component_ref": "close_item"
+        "$component_ref": "start"
       },
-      "source_output": "error",
+      "source_output": "close_as",
+      "destination_node": {
+        "$component_ref": "close_outcome"
+      },
+      "destination_input": "close_as"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "close_outcome_output_to_close_items_verdict",
+      "source_node": {
+        "$component_ref": "close_outcome"
+      },
+      "source_output": "output",
       "destination_node": {
         "$component_ref": "close_items"
       },
-      "destination_input": "error"
+      "destination_input": "verdict"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "close_outcome_output_to_close_summary_verdict",
+      "source_node": {
+        "$component_ref": "close_outcome"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "close_summary"
+      },
+      "destination_input": "verdict"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_item_key_to_close_items_item_key",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "item_key",
+      "destination_node": {
+        "$component_ref": "close_items"
+      },
+      "destination_input": "item_key"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_close_as_to_close_items_close_as",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "close_as",
+      "destination_node": {
+        "$component_ref": "close_items"
+      },
+      "destination_input": "close_as"
     },
     {
       "component_type": "DataFlowEdge",
@@ -1315,6 +1718,606 @@
         "$component_ref": "read_items"
       },
       "destination_input": "project_manager"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_project_ref_to_reschedule_check_project_ref",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "project_ref",
+      "destination_node": {
+        "$component_ref": "reschedule_check"
+      },
+      "destination_input": "project_ref"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_item_key_to_reschedule_check_item_key",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "item_key",
+      "destination_node": {
+        "$component_ref": "reschedule_check"
+      },
+      "destination_input": "item_key"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_start_date_to_reschedule_check_start_date",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "start_date",
+      "destination_node": {
+        "$component_ref": "reschedule_check"
+      },
+      "destination_input": "start_date"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_due_date_to_reschedule_check_due_date",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "due_date",
+      "destination_node": {
+        "$component_ref": "reschedule_check"
+      },
+      "destination_input": "due_date"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_check_output_to_reschedule_gate_check",
+      "source_node": {
+        "$component_ref": "reschedule_check"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "reschedule_gate"
+      },
+      "destination_input": "check"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_check_output_to_reschedule_refused_reason",
+      "source_node": {
+        "$component_ref": "reschedule_check"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "reschedule_refused"
+      },
+      "destination_input": "reason"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_item_key_to_reschedule_json_item_key",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "item_key",
+      "destination_node": {
+        "$component_ref": "reschedule_json"
+      },
+      "destination_input": "item_key"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_start_date_to_reschedule_json_start_date",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "start_date",
+      "destination_node": {
+        "$component_ref": "reschedule_json"
+      },
+      "destination_input": "start_date"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_due_date_to_reschedule_json_due_date",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "due_date",
+      "destination_node": {
+        "$component_ref": "reschedule_json"
+      },
+      "destination_input": "due_date"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_json_output_to_reschedule_item_item_json",
+      "source_node": {
+        "$component_ref": "reschedule_json"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "reschedule_item"
+      },
+      "destination_input": "item_json"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_project_ref_to_reschedule_read_project_ref",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "project_ref",
+      "destination_node": {
+        "$component_ref": "reschedule_read"
+      },
+      "destination_input": "project_ref"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_item_key_to_reschedule_read_item_key",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "item_key",
+      "destination_node": {
+        "$component_ref": "reschedule_read"
+      },
+      "destination_input": "item_key"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_read_outcome_to_reschedule_read_gate_check",
+      "source_node": {
+        "$component_ref": "reschedule_read"
+      },
+      "source_output": "outcome",
+      "destination_node": {
+        "$component_ref": "reschedule_read_gate"
+      },
+      "destination_input": "check"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_item_key_to_reschedule_unread_item_key",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "item_key",
+      "destination_node": {
+        "$component_ref": "reschedule_unread"
+      },
+      "destination_input": "item_key"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_read_note_to_reschedule_unread_note",
+      "source_node": {
+        "$component_ref": "reschedule_read"
+      },
+      "source_output": "note",
+      "destination_node": {
+        "$component_ref": "reschedule_unread"
+      },
+      "destination_input": "note"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_unread_output_to_end_summary",
+      "source_node": {
+        "$component_ref": "reschedule_unread"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "summary"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_unread_outcome_output_to_end_outcome",
+      "source_node": {
+        "$component_ref": "reschedule_unread_outcome"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "outcome"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_item_key_to_reschedule_present_item_key",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "item_key",
+      "destination_node": {
+        "$component_ref": "reschedule_present"
+      },
+      "destination_input": "item_key"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_read_found_to_reschedule_present_found",
+      "source_node": {
+        "$component_ref": "reschedule_read"
+      },
+      "source_output": "found",
+      "destination_node": {
+        "$component_ref": "reschedule_present"
+      },
+      "destination_input": "found"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_read_key_to_reschedule_present_key",
+      "source_node": {
+        "$component_ref": "reschedule_read"
+      },
+      "source_output": "key",
+      "destination_node": {
+        "$component_ref": "reschedule_present"
+      },
+      "destination_input": "key"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_read_present_start_to_reschedule_present_present_start",
+      "source_node": {
+        "$component_ref": "reschedule_read"
+      },
+      "source_output": "present_start",
+      "destination_node": {
+        "$component_ref": "reschedule_present"
+      },
+      "destination_input": "present_start"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_read_present_due_to_reschedule_present_present_due",
+      "source_node": {
+        "$component_ref": "reschedule_read"
+      },
+      "source_output": "present_due",
+      "destination_node": {
+        "$component_ref": "reschedule_present"
+      },
+      "destination_input": "present_due"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_item_key_to_reschedule_plan_item_key",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "item_key",
+      "destination_node": {
+        "$component_ref": "reschedule_plan"
+      },
+      "destination_input": "item_key"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_start_date_to_reschedule_plan_start_date",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "start_date",
+      "destination_node": {
+        "$component_ref": "reschedule_plan"
+      },
+      "destination_input": "start_date"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_due_date_to_reschedule_plan_due_date",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "due_date",
+      "destination_node": {
+        "$component_ref": "reschedule_plan"
+      },
+      "destination_input": "due_date"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_present_output_to_reschedule_plan_present",
+      "source_node": {
+        "$component_ref": "reschedule_present"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "reschedule_plan"
+      },
+      "destination_input": "present"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_plan_output_to_reschedule_plan_gate_check",
+      "source_node": {
+        "$component_ref": "reschedule_plan"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "reschedule_plan_gate"
+      },
+      "destination_input": "check"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_plan_output_to_reschedule_plan_refused_reason",
+      "source_node": {
+        "$component_ref": "reschedule_plan"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "reschedule_plan_refused"
+      },
+      "destination_input": "reason"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_plan_refused_output_to_end_summary",
+      "source_node": {
+        "$component_ref": "reschedule_plan_refused"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "summary"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_start_date_to_reschedule_dates_start_date",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "start_date",
+      "destination_node": {
+        "$component_ref": "reschedule_dates"
+      },
+      "destination_input": "start_date"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_due_date_to_reschedule_dates_due_date",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "due_date",
+      "destination_node": {
+        "$component_ref": "reschedule_dates"
+      },
+      "destination_input": "due_date"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_present_output_to_reschedule_dates_present",
+      "source_node": {
+        "$component_ref": "reschedule_present"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "reschedule_dates"
+      },
+      "destination_input": "present"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_dates_output_to_reschedule_item_date_change",
+      "source_node": {
+        "$component_ref": "reschedule_dates"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "reschedule_item"
+      },
+      "destination_input": "date_change"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_cinatra_run_id_to_reschedule_item_cinatra_run_id",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "cinatra_run_id",
+      "destination_node": {
+        "$component_ref": "reschedule_item"
+      },
+      "destination_input": "cinatra_run_id"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_item_item_to_reschedule_outcome_item",
+      "source_node": {
+        "$component_ref": "reschedule_item"
+      },
+      "source_output": "item",
+      "destination_node": {
+        "$component_ref": "reschedule_outcome"
+      },
+      "destination_input": "item"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_item_error_to_reschedule_outcome_error",
+      "source_node": {
+        "$component_ref": "reschedule_item"
+      },
+      "source_output": "error",
+      "destination_node": {
+        "$component_ref": "reschedule_outcome"
+      },
+      "destination_input": "error"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_item_key_to_reschedule_outcome_item_key",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "item_key",
+      "destination_node": {
+        "$component_ref": "reschedule_outcome"
+      },
+      "destination_input": "item_key"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_start_date_to_reschedule_outcome_start_date",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "start_date",
+      "destination_node": {
+        "$component_ref": "reschedule_outcome"
+      },
+      "destination_input": "start_date"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_due_date_to_reschedule_outcome_due_date",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "due_date",
+      "destination_node": {
+        "$component_ref": "reschedule_outcome"
+      },
+      "destination_input": "due_date"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_outcome_output_to_reschedule_items_verdict",
+      "source_node": {
+        "$component_ref": "reschedule_outcome"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "reschedule_items"
+      },
+      "destination_input": "verdict"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_outcome_output_to_reschedule_summary_verdict",
+      "source_node": {
+        "$component_ref": "reschedule_outcome"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "reschedule_summary"
+      },
+      "destination_input": "verdict"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_json_output_to_reschedule_items_item_json",
+      "source_node": {
+        "$component_ref": "reschedule_json"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "reschedule_items"
+      },
+      "destination_input": "item_json"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_item_error_to_reschedule_summary_error",
+      "source_node": {
+        "$component_ref": "reschedule_item"
+      },
+      "source_output": "error",
+      "destination_node": {
+        "$component_ref": "reschedule_summary"
+      },
+      "destination_input": "error"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_start_date_to_reschedule_summary_start_date",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "start_date",
+      "destination_node": {
+        "$component_ref": "reschedule_summary"
+      },
+      "destination_input": "start_date"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_due_date_to_reschedule_summary_due_date",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "due_date",
+      "destination_node": {
+        "$component_ref": "reschedule_summary"
+      },
+      "destination_input": "due_date"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_item_key_to_reschedule_summary_item_key",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "item_key",
+      "destination_node": {
+        "$component_ref": "reschedule_summary"
+      },
+      "destination_input": "item_key"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_outcome_output_to_end_outcome",
+      "source_node": {
+        "$component_ref": "reschedule_outcome"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "outcome"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_items_output_to_end_items",
+      "source_node": {
+        "$component_ref": "reschedule_items"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "items"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_summary_output_to_end_summary",
+      "source_node": {
+        "$component_ref": "reschedule_summary"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "summary"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "reschedule_refused_output_to_end_summary",
+      "source_node": {
+        "$component_ref": "reschedule_refused"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "summary"
     }
   ],
   "$referenced_components": {
@@ -1341,11 +2344,12 @@
               "set_up",
               "read",
               "comment",
+              "reschedule",
               "close"
             ]
           },
           "default": "set_up",
-          "description": "What to do: set_up (set the project up from a project template), read (report the project's work items as Plane holds them now; it writes nothing), comment (add a comment to one work item) or close (close one work item)."
+          "description": "What to do: set_up (set the project up from a project template), read (report the project's work items as Plane holds them now; it writes nothing), comment (add a comment to one work item), reschedule (move the dates of one work item) or close (close one work item)."
         },
         {
           "title": "template_artifact_id",
@@ -1380,7 +2384,7 @@
           "title": "item_key",
           "type": "string",
           "default": "",
-          "description": "Comment and close only: the natural key of the work item, as the set-up report gives it (<project_ref>/<task id>)."
+          "description": "Comment, reschedule and close only: the natural key of the work item, as the set-up report gives it (<project_ref>/<task id>)."
         },
         {
           "title": "comment",
@@ -1399,6 +2403,18 @@
           },
           "default": "done",
           "description": "Close only: close the work item as done (the default) or cancelled."
+        },
+        {
+          "title": "start_date",
+          "type": "string",
+          "default": "",
+          "description": "Reschedule only: the work item's new start date, in YYYY-MM-DD format. Leave blank to keep the start date it has."
+        },
+        {
+          "title": "due_date",
+          "type": "string",
+          "default": "",
+          "description": "Reschedule only: the work item's new due date, in YYYY-MM-DD format. Leave blank to keep the due date it has."
         },
         {
           "title": "cinatra_run_id",
@@ -1428,12 +2444,14 @@
         "set_up",
         "read",
         "comment",
+        "reschedule",
         "close"
       ],
       "mapping": {
         "set_up": "set_up",
         "read": "read",
         "comment": "comment",
+        "reschedule": "reschedule",
         "close": "close"
       }
     },
@@ -1781,6 +2799,14 @@
       ],
       "outputs": [
         {
+          "title": "naturalKey",
+          "default": null
+        },
+        {
+          "title": "comment",
+          "default": null
+        },
+        {
           "title": "error",
           "default": null
         }
@@ -1800,7 +2826,7 @@
               "input": "comment"
             }
           ],
-          "description": "Adds ONE plain-text comment to one work item without a model: the step calls plane_work_item_comment_add with naturalKey = item_key and body = comment, which the Plane connector declares a publishing step tool (passthroughStep: \"publishing\"). The step declares publishes: true, so the application stops the run in front of it and shows both values on its publish card; the host builds the call from the released values and refuses any other, and a released decision is used once, so the person releases exactly what is sent and it is sent once. A decline ends the run before anything is written. The comment check in front of it lets only a key of the named project reach the card. The step reads the tool's error, if any.",
+          "description": "Adds ONE plain-text comment to one work item without a model: the step calls plane_work_item_comment_add with naturalKey = item_key and body = comment, which the Plane connector declares a publishing step tool (passthroughStep: \"publishing\"). The step declares publishes: true, so the application stops the run in front of it and shows both values on its publish card; the host builds the call from the released values and refuses any other, and a released decision is used once, so the person releases exactly what is sent and it is sent once. A decline ends the run before anything is written. The comment check in front of it lets only a key of the named project reach the card. The step reads the added comment with the item's key, or the tool's error.",
           "packageName": "@cinatra-ai/plane-agent"
         }
       }
@@ -1816,35 +2842,13 @@
       },
       "inputs": [
         {
-          "title": "error",
+          "title": "natural_key",
           "default": null
-        }
-      ],
-      "outputs": [
+        },
         {
-          "title": "output",
-          "type": "string"
-        }
-      ],
-      "branches": [
-        "next"
-      ],
-      "input_mapping": {},
-      "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ error }} #}{% if error or error is mapping %}failed{% else %}commented{% endif %}",
-      "component_plugin_name": "NodesPlugin",
-      "component_plugin_version": "26.1.0"
-    },
-    "comment_summary": {
-      "component_type": "PluginTemplateNode",
-      "id": "comment_summary",
-      "name": "The comment summary",
-      "metadata": {
-        "cinatra": {
-          "publishes": false
-        }
-      },
-      "inputs": [
+          "title": "added_comment",
+          "default": null
+        },
         {
           "title": "error",
           "default": null
@@ -1866,7 +2870,47 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ error }} {{ item_key }} #}{% if error or error is mapping %}the comment was not added to {{ item_key|tojson }}: {{ error.code if error is mapping and \"code\" in error else \"unknown\" }}: {{ error.message if error is mapping and \"message\" in error else \"no reason was given\" }}{% else %}the comment was added to the work item {{ item_key|tojson }}{% endif %}",
+      "template": "{# pyagentspec-input-hint: {{ natural_key }} {{ added_comment }} {{ error }} {{ item_key }} #}{%- set added = not (error or error is mapping) and natural_key == item_key and added_comment is mapping and \"id\" in added_comment -%}{% if added %}commented{% else %}failed{% endif %}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "comment_summary": {
+      "component_type": "PluginTemplateNode",
+      "id": "comment_summary",
+      "name": "The comment summary",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "verdict",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "error",
+          "default": null
+        },
+        {
+          "title": "item_key",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{# pyagentspec-input-hint: {{ verdict }} {{ error }} {{ item_key }} #}{% if verdict == \"commented\" %}the comment was added to the work item {{ item_key|tojson }}{% else %}the result of adding the comment to {{ item_key|tojson }} is unknown; look at it in Plane{% if error is mapping and \"code\" in error %}: {{ error[\"code\"] }}: {{ error[\"message\"] if \"message\" in error else \"no reason was given\" }}{% endif %}{% endif %}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -2036,69 +3080,9 @@
       },
       "inputs": [
         {
-          "title": "error",
-          "default": null
-        }
-      ],
-      "outputs": [
-        {
-          "title": "output",
-          "type": "string"
-        }
-      ],
-      "branches": [
-        "next"
-      ],
-      "input_mapping": {},
-      "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ error }} #}{% if error or error is mapping %}failed{% else %}closed{% endif %}",
-      "component_plugin_name": "NodesPlugin",
-      "component_plugin_version": "26.1.0"
-    },
-    "close_items": {
-      "component_type": "PluginTemplateNode",
-      "id": "close_items",
-      "name": "The closed item",
-      "metadata": {
-        "cinatra": {
-          "publishes": false
-        }
-      },
-      "inputs": [
-        {
           "title": "item",
           "default": null
         },
-        {
-          "title": "error",
-          "default": null
-        }
-      ],
-      "outputs": [
-        {
-          "title": "output",
-          "type": "string"
-        }
-      ],
-      "branches": [
-        "next"
-      ],
-      "input_mapping": {},
-      "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ item }} {{ error }} #}{% if item and not (error or error is mapping) %}{{ [item]|tojson }}{% else %}[]{% endif %}",
-      "component_plugin_name": "NodesPlugin",
-      "component_plugin_version": "26.1.0"
-    },
-    "close_summary": {
-      "component_type": "PluginTemplateNode",
-      "id": "close_summary",
-      "name": "The close summary",
-      "metadata": {
-        "cinatra": {
-          "publishes": false
-        }
-      },
-      "inputs": [
         {
           "title": "error",
           "default": null
@@ -2125,7 +3109,93 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ error }} {{ item_key }} {{ close_as }} #}{% if error or error is mapping %}the work item {{ item_key|tojson }} was not closed: {{ error.code if error is mapping and \"code\" in error else \"unknown\" }}: {{ error.message if error is mapping and \"message\" in error else \"no reason was given\" }}{% else %}the work item {{ item_key|tojson }} was closed as {{ close_as }}{% endif %}",
+      "template": "{# pyagentspec-input-hint: {{ item }} {{ error }} {{ item_key }} {{ close_as }} #}{%- set closed = not (error or error is mapping) and item is mapping and \"naturalKey\" in item and item[\"naturalKey\"] == item_key and \"status\" in item and item[\"status\"] == close_as -%}{% if closed %}closed{% else %}failed{% endif %}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "close_items": {
+      "component_type": "PluginTemplateNode",
+      "id": "close_items",
+      "name": "The closed item",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "verdict",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "item_key",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "close_as",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{# pyagentspec-input-hint: {{ verdict }} {{ item_key }} {{ close_as }} #}{% if verdict == \"closed\" %}[{\"naturalKey\": {{ item_key|tojson }}, \"status\": {{ close_as|tojson }}}]{% else %}[]{% endif %}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "close_summary": {
+      "component_type": "PluginTemplateNode",
+      "id": "close_summary",
+      "name": "The close summary",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "verdict",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "error",
+          "default": null
+        },
+        {
+          "title": "item_key",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "close_as",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{# pyagentspec-input-hint: {{ verdict }} {{ error }} {{ item_key }} {{ close_as }} #}{% if verdict == \"closed\" %}the work item {{ item_key|tojson }} was closed as {{ close_as }}{% else %}the result of closing the work item {{ item_key|tojson }} is unknown; look at it in Plane{% if error is mapping and \"code\" in error %}: {{ error[\"code\"] }}: {{ error[\"message\"] if \"message\" in error else \"no reason was given\" }}{% endif %}{% endif %}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -2187,7 +3257,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ request }} #}the request {{ request | tojson }} is not one of set_up, read, comment or close; nothing was written to Plane",
+      "template": "{# pyagentspec-input-hint: {{ request }} #}the request {{ request | tojson }} is not one of set_up, read, comment, reschedule or close; nothing was written to Plane",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -2379,6 +3449,686 @@
           "packageName": "@cinatra-ai/plane-agent"
         }
       }
+    },
+    "reschedule_check": {
+      "component_type": "PluginTemplateNode",
+      "id": "reschedule_check",
+      "name": "Check the reschedule request",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "project_ref",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "item_key",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "start_date",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "due_date",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{#- pyagentspec-input-hint: {{ project_ref }} {{ item_key }} {{ start_date }} {{ due_date }} -#}{%- set ref_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-\" -%}{%- set id_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-\" -%}{%- set prefix = project_ref ~ \"/\" -%}{%- set task_id = item_key[prefix|length:] if item_key[:prefix|length] == prefix else \"\" -%}{%- set starty = start_date[0:4]|int -%}{%- set startm = start_date[5:7]|int -%}{%- set startd = start_date[8:10]|int -%}{%- set start_ok = start_date|length == 10 and start_date[4:5] == \"-\" and start_date[7:8] == \"-\" and (start_date[0:4] ~ start_date[5:7] ~ start_date[8:10])|reject(\"in\", \"0123456789\")|list|length == 0 and starty >= 1 and startm >= 1 and startm <= 12 and startd >= 1 and startd <= 31 and not (startm in [4, 6, 9, 11] and startd > 30) and not (startm == 2 and startd > 29) and not (startm == 2 and startd == 29 and not (starty % 400 == 0 or (starty % 4 == 0 and starty % 100 != 0))) -%}{%- set duey = due_date[0:4]|int -%}{%- set duem = due_date[5:7]|int -%}{%- set dued = due_date[8:10]|int -%}{%- set due_ok = due_date|length == 10 and due_date[4:5] == \"-\" and due_date[7:8] == \"-\" and (due_date[0:4] ~ due_date[5:7] ~ due_date[8:10])|reject(\"in\", \"0123456789\")|list|length == 0 and duey >= 1 and duem >= 1 and duem <= 12 and dued >= 1 and dued <= 31 and not (duem in [4, 6, 9, 11] and dued > 30) and not (duem == 2 and dued > 29) and not (duem == 2 and dued == 29 and not (duey % 400 == 0 or (duey % 4 == 0 and duey % 100 != 0))) -%}{%- if project_ref|length == 0 or project_ref|reject(\"in\", ref_chars)|list|length > 0 -%}the project reference {{ project_ref|tojson }} is empty or holds a character other than letters, digits and . _ : -; nothing was written to Plane{%- elif task_id|length == 0 or task_id|reject(\"in\", id_chars)|list|length > 0 -%}the work item key {{ item_key|tojson }} is not the project reference {{ project_ref|tojson }}, a slash and one task id of letters, digits and . _ - only; nothing was written to Plane{%- elif start_date|length == 0 and due_date|length == 0 -%}neither start_date nor due_date is given; nothing was written to Plane{%- elif start_date|length > 0 and not start_ok -%}start_date {{ start_date|tojson }} is not a date in the form YYYY-MM-DD; nothing was written to Plane{%- elif due_date|length > 0 and not due_ok -%}due_date {{ due_date|tojson }} is not a date in the form YYYY-MM-DD; nothing was written to Plane{%- elif start_date|length > 0 and due_date|length > 0 and due_date < start_date -%}the due date {{ due_date }} is before the start date {{ start_date }}; nothing was written to Plane{%- else -%}ok{%- endif -%}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "reschedule_gate": {
+      "component_type": "BranchingNode",
+      "id": "reschedule_gate",
+      "name": "Move the dates, or refuse",
+      "metadata": {
+        "cinatra": {
+          "purpose": "write-only-after-the-key-check"
+        }
+      },
+      "inputs": [
+        {
+          "title": "check",
+          "type": "string"
+        }
+      ],
+      "outputs": [],
+      "branches": [
+        "default",
+        "ok"
+      ],
+      "mapping": {
+        "ok": "ok"
+      }
+    },
+    "reschedule_read": {
+      "component_type": "ApiNode",
+      "id": "reschedule_read",
+      "name": "Read the present dates before the change",
+      "url": "{{CINATRA_BASE_URL}}/api/llm-bridge",
+      "http_method": "POST",
+      "data": {
+        "agent_id": "plane-agent",
+        "system": "You are the Plane agent's read step before a change of dates. You change nothing. Return a single JSON object {outcome, found, key, present_start, present_due, note}, nothing else. Every member is a string.\n\n## What you are given\n\n- `project_ref`: the project's reference.\n- `item_key`: the key of the one work item whose dates are to change.\n\n## What you do\n\nCall `plane_work_items_list` exactly once, with no arguments. When the tool answers an error, `outcome` is `failed`, `note` names the error's code and message, and the other members are empty.\n\nOtherwise `outcome` is `read` and `note` is empty. `found` is the number of items whose `naturalKey` is exactly `item_key`, written in digits; a key that only begins with `item_key` does not count. When `found` is `1`, `key` is that item's `naturalKey`, and `present_start` and `present_due` are its `startDate` and `dueDate`, copied exactly as the tool answered them, with `-` for a date the item does not have. When `found` is not `1`, `key`, `present_start` and `present_due` are empty.\n",
+        "user": "Read the present dates of one work item of this project.\n\nInputs:\n- project_ref: {{ project_ref }}\n- item_key: {{ item_key }}",
+        "cinatra_llm": {
+          "preferredProvider": "anthropic",
+          "preferredModel": "claude-sonnet-4-6"
+        }
+      },
+      "inputs": [
+        {
+          "title": "project_ref",
+          "type": "string"
+        },
+        {
+          "title": "item_key",
+          "type": "string"
+        }
+      ],
+      "outputs": [
+        {
+          "title": "outcome",
+          "type": "string"
+        },
+        {
+          "title": "found",
+          "type": "string"
+        },
+        {
+          "title": "key",
+          "type": "string"
+        },
+        {
+          "title": "present_start",
+          "type": "string"
+        },
+        {
+          "title": "present_due",
+          "type": "string"
+        },
+        {
+          "title": "note",
+          "type": "string"
+        }
+      ],
+      "metadata": {
+        "cinatra": {
+          "riskClass": "read_only",
+          "requiresApproval": false,
+          "publishes": false,
+          "tools": [
+            "plane_work_items_list"
+          ],
+          "description": "A model step that reads the Plane project's managed items (plane_work_items_list, a read) before a change of dates, and answers for the named item how many items carry its key, and its key, start date and due date. The template steps after it check that answer. It is offered no other tool and writes nothing, so no card is shown.",
+          "packageName": "@cinatra-ai/plane-agent"
+        }
+      }
+    },
+    "reschedule_read_gate": {
+      "component_type": "BranchingNode",
+      "id": "reschedule_read_gate",
+      "name": "Go on only with a read",
+      "metadata": {
+        "cinatra": {
+          "purpose": "write-only-after-the-read"
+        }
+      },
+      "inputs": [
+        {
+          "title": "check",
+          "type": "string"
+        }
+      ],
+      "outputs": [],
+      "branches": [
+        "default",
+        "ok"
+      ],
+      "mapping": {
+        "read": "ok"
+      }
+    },
+    "reschedule_unread": {
+      "component_type": "PluginTemplateNode",
+      "id": "reschedule_unread",
+      "name": "Name why the read failed",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "item_key",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "note",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{# pyagentspec-input-hint: {{ item_key }} {{ note }} #}the work item {{ item_key|tojson }} could not be read, so nothing was written to Plane: {{ note or \"no reason was given\" }}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "reschedule_unread_outcome": {
+      "component_type": "PluginTemplateNode",
+      "id": "reschedule_unread_outcome",
+      "name": "The read failed",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "failed",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "reschedule_present": {
+      "component_type": "PluginTemplateNode",
+      "id": "reschedule_present",
+      "name": "Pick the present dates of the work item",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "item_key",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "found",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "key",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "present_start",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "present_due",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{#- pyagentspec-input-hint: {{ item_key }} {{ found }} {{ key }} {{ present_start }} {{ present_due }} -#}{%- set matches = found or \"\" -%}{%- set was_start = present_start or \"\" -%}{%- set was_due = present_due or \"\" -%}{%- set starty = was_start[0:4]|int -%}{%- set startm = was_start[5:7]|int -%}{%- set startd = was_start[8:10]|int -%}{%- set start_ok = was_start|length == 10 and was_start[4:5] == \"-\" and was_start[7:8] == \"-\" and (was_start[0:4] ~ was_start[5:7] ~ was_start[8:10])|reject(\"in\", \"0123456789\")|list|length == 0 and starty >= 1 and startm >= 1 and startm <= 12 and startd >= 1 and startd <= 31 and not (startm in [4, 6, 9, 11] and startd > 30) and not (startm == 2 and startd > 29) and not (startm == 2 and startd == 29 and not (starty % 400 == 0 or (starty % 4 == 0 and starty % 100 != 0))) -%}{%- set duey = was_due[0:4]|int -%}{%- set duem = was_due[5:7]|int -%}{%- set dued = was_due[8:10]|int -%}{%- set due_ok = was_due|length == 10 and was_due[4:5] == \"-\" and was_due[7:8] == \"-\" and (was_due[0:4] ~ was_due[5:7] ~ was_due[8:10])|reject(\"in\", \"0123456789\")|list|length == 0 and duey >= 1 and duem >= 1 and duem <= 12 and dued >= 1 and dued <= 31 and not (duem in [4, 6, 9, 11] and dued > 30) and not (duem == 2 and dued > 29) and not (duem == 2 and dued == 29 and not (duey % 400 == 0 or (duey % 4 == 0 and duey % 100 != 0))) -%}{%- if matches == \"0\" -%}missing{%- elif matches != \"1\" and matches|length > 0 and matches|reject(\"in\", \"0123456789\")|list|length == 0 -%}several{%- elif matches != \"1\" or key != item_key or not (was_start == \"-\" or start_ok) or not (was_due == \"-\" or due_ok) -%}unreadable{%- else -%}{{ was_start if was_start != \"-\" else \"----------\" }} {{ was_due if was_due != \"-\" else \"----------\" }}{%- endif -%}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "reschedule_plan": {
+      "component_type": "PluginTemplateNode",
+      "id": "reschedule_plan",
+      "name": "Check the dates against the ones that stay",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "item_key",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "start_date",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "due_date",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "present",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{#- pyagentspec-input-hint: {{ item_key }} {{ start_date }} {{ due_date }} {{ present }} -#}{%- set was_start = present[0:10] if present[0:10] != \"----------\" else \"\" -%}{%- set was_due = present[11:21] if present[11:21] != \"----------\" else \"\" -%}{%- set new_start = start_date or was_start -%}{%- set new_due = due_date or was_due -%}{%- if present == \"missing\" -%}no work item with the key {{ item_key|tojson }} was found in the Plane project; nothing was written to Plane{%- elif present == \"several\" -%}more than one work item with the key {{ item_key|tojson }} was found in the Plane project; nothing was written to Plane{%- elif present|length != 21 -%}the present dates of the work item {{ item_key|tojson }} could not be read as dates; nothing was written to Plane{%- else -%}{%- if new_start|length > 0 and new_due|length > 0 and new_due < new_start -%}the due date {{ new_due }} would be before the start date {{ new_start }}; nothing was written to Plane{%- else -%}ok{%- endif -%}{%- endif -%}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "reschedule_plan_gate": {
+      "component_type": "BranchingNode",
+      "id": "reschedule_plan_gate",
+      "name": "Show the card, or refuse",
+      "metadata": {
+        "cinatra": {
+          "purpose": "write-only-after-the-date-check"
+        }
+      },
+      "inputs": [
+        {
+          "title": "check",
+          "type": "string"
+        }
+      ],
+      "outputs": [],
+      "branches": [
+        "default",
+        "ok"
+      ],
+      "mapping": {
+        "ok": "ok"
+      }
+    },
+    "reschedule_plan_refused": {
+      "component_type": "PluginTemplateNode",
+      "id": "reschedule_plan_refused",
+      "name": "Name why the new dates are refused",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "reason",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{{ reason }}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "reschedule_dates": {
+      "component_type": "PluginTemplateNode",
+      "id": "reschedule_dates",
+      "name": "Write each date as it is and as it will be",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "start_date",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "due_date",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "present",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{#- pyagentspec-input-hint: {{ start_date }} {{ due_date }} {{ present }} -#}{%- set was_start = present[0:10] if present[0:10] != \"----------\" else \"none\" -%}{%- set was_due = present[11:21] if present[11:21] != \"----------\" else \"none\" -%}{%- set will_start = start_date or was_start -%}{%- set will_due = due_date or was_due -%}start date: {{ was_start }} now, {{ will_start }} after the change; due date: {{ was_due }} now, {{ will_due }} after the change",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "reschedule_json": {
+      "component_type": "PluginTemplateNode",
+      "id": "reschedule_json",
+      "name": "Write the change of the dates",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "item_key",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "start_date",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "due_date",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{#- pyagentspec-input-hint: {{ item_key }} {{ start_date }} {{ due_date }} -#}{\"naturalKey\": {{ item_key|tojson }}{% if start_date %}, \"startDate\": {{ start_date|tojson }}{% endif %}{% if due_date %}, \"dueDate\": {{ due_date|tojson }}{% endif %}}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "reschedule_item": {
+      "component_type": "ApiNode",
+      "id": "reschedule_item",
+      "name": "Move the dates of the work item in Plane",
+      "url": "{{CINATRA_BASE_URL}}/api/agents/passthrough",
+      "http_method": "POST",
+      "data": {
+        "tool": "plane_work_item_update",
+        "input": {
+          "itemJson": "{{ item_json }}"
+        },
+        "agent_run_id": "{{ cinatra_run_id }}",
+        "card": {
+          "date_change": "{{ date_change }}"
+        }
+      },
+      "inputs": [
+        {
+          "title": "item_json",
+          "type": "string"
+        },
+        {
+          "title": "date_change",
+          "type": "string"
+        },
+        {
+          "title": "cinatra_run_id",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "item",
+          "default": null
+        },
+        {
+          "title": "error",
+          "default": null
+        }
+      ],
+      "metadata": {
+        "cinatra": {
+          "riskClass": "write",
+          "requiresApproval": false,
+          "publishes": true,
+          "publishRows": [
+            {
+              "label": "Work item",
+              "input": "item_json"
+            },
+            {
+              "label": "Dates",
+              "input": "date_change"
+            }
+          ],
+          "description": "Moves the dates of ONE work item without a model: the step sends item_json, unchanged, as the itemJson argument of plane_work_item_update, which the Plane connector declares a publishing step tool (passthroughStep: \"publishing\"). item_json holds the work item's natural key and only the dates that change, written by the template step before it. The step declares publishes: true, so the application stops the run in front of it and shows on its publish card item_json and, from date_change, each date as it is now and as it will be; the host builds the call's arguments from the released item_json and refuses any other, and a released decision is used once. date_change is shown only and is not sent to the tool. A decline ends the run before anything is written. The reschedule check, the read of the present dates and the date check in front of it let only a found item of the named project with a due date that is not before its start date reach the card. The connector compares the dates again at the write. The tool changes only the named dates: not the title, the status, the assignees or the comments. The step reads the changed item or the tool's error.",
+          "packageName": "@cinatra-ai/plane-agent"
+        }
+      }
+    },
+    "reschedule_outcome": {
+      "component_type": "PluginTemplateNode",
+      "id": "reschedule_outcome",
+      "name": "The reschedule outcome",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "item",
+          "default": null
+        },
+        {
+          "title": "error",
+          "default": null
+        },
+        {
+          "title": "item_key",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "start_date",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "due_date",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{# pyagentspec-input-hint: {{ item }} {{ error }} {{ item_key }} {{ start_date }} {{ due_date }} #}{%- set moved = not (error or error is mapping) and item is mapping and \"naturalKey\" in item and item[\"naturalKey\"] == item_key and (not start_date or (\"startDate\" in item and item[\"startDate\"] == start_date)) and (not due_date or (\"dueDate\" in item and item[\"dueDate\"] == due_date)) -%}{% if moved %}rescheduled{% else %}failed{% endif %}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "reschedule_items": {
+      "component_type": "PluginTemplateNode",
+      "id": "reschedule_items",
+      "name": "The rescheduled item",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "verdict",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "item_json",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{# pyagentspec-input-hint: {{ verdict }} {{ item_json }} #}{% if verdict == \"rescheduled\" %}[{{ item_json }}]{% else %}[]{% endif %}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "reschedule_summary": {
+      "component_type": "PluginTemplateNode",
+      "id": "reschedule_summary",
+      "name": "The reschedule summary",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "verdict",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "error",
+          "default": null
+        },
+        {
+          "title": "item_key",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "start_date",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "due_date",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{# pyagentspec-input-hint: {{ verdict }} {{ error }} {{ item_key }} {{ start_date }} {{ due_date }} #}{% if verdict == \"rescheduled\" %}the work item {{ item_key|tojson }} now has{% if start_date %} the start date {{ start_date }}{% endif %}{% if start_date and due_date %} and{% endif %}{% if due_date %} the due date {{ due_date }}{% endif %}{% else %}the result of moving the dates of the work item {{ item_key|tojson }} is unknown; look at it in Plane{% if error is mapping and \"code\" in error %}: {{ error[\"code\"] }}: {{ error[\"message\"] if \"message\" in error else \"no reason was given\" }}{% endif %}{% endif %}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "reschedule_refused": {
+      "component_type": "PluginTemplateNode",
+      "id": "reschedule_refused",
+      "name": "Name why the reschedule is refused",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "reason",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{{ reason }}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
     }
   }
 }
