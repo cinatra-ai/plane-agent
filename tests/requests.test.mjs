@@ -1,7 +1,6 @@
 // The comment, reschedule and close requests of the Plane agent (cinatra#6285): each write
 // is a flow step without a model whose arguments are the released card values,
-// behind a key check that runs before the card; no model step is offered a
-// write tool.
+// behind a key check that runs before the card.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -42,11 +41,11 @@ for (const [stepId, tool, args] of [
   });
 }
 
-test("no model step is offered a Plane write tool", () => {
+test("no model step lists a Plane write tool in its metadata", () => {
   for (const [id, node] of Object.entries(nodes)) {
     if (!isModelStep(node)) continue;
     const tools = node.metadata?.cinatra?.tools ?? [];
-    for (const tool of WRITE_TOOLS) assert.ok(!tools.includes(tool), `${id} offers ${tool}`);
+    for (const tool of WRITE_TOOLS) assert.ok(!tools.includes(tool), `${id} lists ${tool}`);
   }
 });
 
@@ -202,8 +201,7 @@ test("the card is reached only through the check, the read and the date check", 
   assert.ok(fed("reschedule_dates", "output", "reschedule_item", "date_change"));
 });
 
-// Breaks if the read before the card could write, or names other inputs than it declares.
-test("the read before a change of dates is offered the list tool only and shows no card", () => {
+test("the read before a change of dates names the list tool in its metadata and shows no card", () => {
   const step = nodes.reschedule_read;
   assert.ok(isModelStep(step));
   assert.deepEqual(step.metadata.cinatra.tools, ["plane_work_items_list"]);

@@ -1,8 +1,8 @@
 {
   "name": "@cinatra-ai/plane-agent",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "license": "Apache-2.0",
-  "description": "The Plane agent: sets up a project in the connected Plane project from a Cinatra project template and reports the project's work items back, adds a comment to a work item, moves a work item's dates, and closes a work item. Every write is released by a person before it is sent.",
+  "description": "The Plane agent: sets up a project in the connected Plane project from a Cinatra project template and reports its work items, identifies the connected workspace and project, adds a comment to a work item, moves a work item's dates, and closes a work item. Every write is released by a person before it is sent.",
   "type": "module",
   "scripts": {
     "test": "sh -c \"node --test\""
@@ -39,6 +39,10 @@
     "consumes": [
       {
         "primitive": "artifact_content_read",
+        "requirement": "required"
+      },
+      {
+        "primitive": "plane_status",
         "requirement": "required"
       },
       {

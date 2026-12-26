@@ -1,8 +1,6 @@
 // The read request of the Plane agent (cinatra#6285): it reports the work items
 // of one project as Plane holds them now. It writes nothing and shows no card:
-// the only model step on its road is offered the list tool and no other, and no
-// step on its road publishes. The project manager agent asks for it on every
-// run, so a read can never create or change a work item.
+// the model step names the list tool in its metadata and no step publishes.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -154,7 +152,7 @@ function routeOf(projectRef) {
 
 test("read is a request of the flow, at the start and in the flow's inputs", () => {
   for (const input of [flow.inputs.find((i) => i.title === "request"), start.inputs.find((i) => i.title === "request")]) {
-    assert.deepEqual(input.json_schema.enum, ["set_up", "read", "comment", "reschedule", "close"]);
+    assert.deepEqual(input.json_schema.enum, ["set_up", "read", "workspace", "comment", "reschedule", "close"]);
     assert.equal(input.default, "set_up");
     assert.match(input.description, /read \(/);
   }
@@ -162,8 +160,8 @@ test("read is a request of the flow, at the start and in the flow's inputs", () 
 
 test("the request branch takes the read road, and only a request that is named", () => {
   const branch = nodes.request_branch;
-  assert.deepEqual(branch.branches, ["default", "set_up", "read", "comment", "reschedule", "close"]);
-  assert.deepEqual(branch.mapping, { set_up: "set_up", read: "read", comment: "comment", reschedule: "reschedule", close: "close" });
+  assert.deepEqual(branch.branches, ["default", "set_up", "read", "workspace", "comment", "reschedule", "close"]);
+  assert.deepEqual(branch.mapping, { set_up: "set_up", read: "read", workspace: "workspace", comment: "comment", reschedule: "reschedule", close: "close" });
   assert.deepEqual(toStep("request_branch", "read"), ["read_check"]);
 });
 
@@ -219,7 +217,7 @@ test("the gate lets only the exact answer ok through", () => {
   }
 });
 
-test("the read step is a model step that is offered the list tool and no other tool", () => {
+test("the read step is a model step that names the list tool in its metadata", () => {
   const step = nodes.read_items;
   assert.equal(step.component_type, "ApiNode");
   assert.equal(step.url, "{{CINATRA_BASE_URL}}/api/llm-bridge");
@@ -250,7 +248,7 @@ test("nothing on the read road writes: no publishing step, no write tool, no car
     assert.notEqual(node.metadata?.cinatra?.publishes, true, `${id} publishes`);
     assert.equal(node.metadata?.cinatra?.publishRows, undefined, `${id} has a card`);
     if (node.data?.tool !== undefined) assert.ok(!WRITE_TOOLS.includes(node.data.tool), `${id} calls a write tool`);
-    for (const tool of node.metadata?.cinatra?.tools ?? []) assert.ok(!WRITE_TOOLS.includes(tool), `${id} offers ${tool}`);
+    for (const tool of node.metadata?.cinatra?.tools ?? []) assert.ok(!WRITE_TOOLS.includes(tool), `${id} lists ${tool}`);
   }
   assert.ok(road.has("read_items") && road.has("end"));
 });
@@ -274,7 +272,7 @@ test("a refused read answers the outcome refused, with the reason as its summary
     (e) => e.source_node.$component_ref === "read_check" && e.source_output === "output"
       && e.destination_node.$component_ref === "read_refused" && e.destination_input === "reason",
   ), "the check's answer is the reason");
-  assert.match(nodes.refuse_summary.template, /not one of set_up, read, comment, reschedule or close/);
+  assert.match(nodes.refuse_summary.template, /not one of set_up, read, workspace, comment, reschedule or close/);
 });
 
 test("the read step's answer reaches the end of the flow, and the refusal's summary too", () => {
@@ -649,7 +647,7 @@ test("a blank input is named as not named and never quoted", () => {
     assert.equal(render("comment_check", { comment: blank }), "the comment is empty; nothing was written to Plane");
     assert.equal(render("close_check", { close_as: blank }), "close_as is not named; it is done or cancelled; nothing was written to Plane");
     assert.equal(render("reschedule_check", { start_date: blank, due_date: blank }), "neither start_date nor due_date is given; nothing was written to Plane");
-    assert.equal(render("refuse_summary", { request: blank }), "the request is not named; it is one of set_up, read, comment, reschedule or close; nothing was written to Plane");
+    assert.equal(render("refuse_summary", { request: blank }), "the request is not named; it is one of set_up, read, workspace, comment, reschedule or close; nothing was written to Plane");
   }
 });
 
@@ -676,4 +674,95 @@ test("a create step's answer without an item reaches neither the card nor the cr
   const feeds = flow.data_flow_connections.filter((e) => ["next_check", "next_branch"].includes(e.destination_node.$component_ref))
     .map((e) => `${e.destination_node.$component_ref}.${e.destination_input} from ${e.source_node.$component_ref}.${e.source_output}`).sort();
   assert.deepEqual(feeds, ["next_branch.next from next_check.output", "next_check.item_json from plan_next.item_json", "next_check.next from plan_next.next"]);
+});
+
+const STATUS = { reachable: true, instanceId: "server", workspaceSlug: "acme", projectId: "p1", message: "offline" };
+const FAILED_WORKSPACE = { workspace: "", outcome: "failed", summary: "The workspace of the tool could not be read." };
+
+function workspaceResult({ reachable, workspaceSlug, projectId, message }) {
+  const workspace = renderTemplate(nodes.workspace_value.template, { reachable, workspaceSlug, projectId });
+  return {
+    workspace,
+    outcome: renderTemplate(nodes.workspace_outcome.template, { workspace }),
+    summary: renderTemplate(nodes.workspace_summary.template, { workspace, message }),
+  };
+}
+
+test("workspace reports the reachable workspace and project", () => {
+  assert.deepEqual(workspaceResult(STATUS), {
+    workspace: "acme/p1", outcome: "read", summary: "The tool points to acme/p1.",
+  });
+});
+
+test("workspace requires true and two nonblank texts", () => {
+  for (const key of ["reachable", "workspaceSlug", "projectId"]) {
+    for (const value of [...NO_TEXT, false, 1, {}]) {
+      assert.deepEqual(workspaceResult(without(STATUS, key, value)), {
+        ...FAILED_WORKSPACE, summary: FAILED_WORKSPACE.summary + " offline",
+      });
+    }
+  }
+  assert.equal(workspaceResult({ ...STATUS, reachable: "true" }).outcome, "failed");
+});
+
+test("workspace omits an absent, blank or non-text failure message", () => {
+  for (const value of [...NO_TEXT, 42, {}]) {
+    assert.deepEqual(workspaceResult(without({ ...STATUS, reachable: false }, "message", value)), FAILED_WORKSPACE);
+  }
+});
+
+test("workspace checks the project reference before calling only plane_status without a card", () => {
+  assert.deepEqual(toStep("request_branch", "workspace"), ["workspace_check"]);
+  for (const project_ref of ["acme-1", "", "  ", "a/b", "a b"]) {
+    const checked = renderTemplate(nodes.workspace_check.template, { project_ref });
+    assert.equal(checked, routeOf(project_ref).checked);
+    if (checked !== "ok") assert.equal(renderTemplate(nodes.workspace_refused.template, { reason: checked }), checked);
+  }
+  assert.deepEqual(toStep("workspace_check"), ["workspace_gate"]);
+  assert.deepEqual(nodes.workspace_gate.mapping, { ok: "ok" });
+  assert.deepEqual(toStep("workspace_gate", "default"), ["workspace_refused"]);
+  assert.deepEqual(toStep("workspace_refused"), ["refuse_outcome"]);
+  assert.deepEqual(toStep("workspace_gate", "ok"), ["workspace_status"]);
+  assert.deepEqual(toStep("workspace_status"), ["workspace_value"]);
+  assert.deepEqual(toStep("workspace_value"), ["workspace_outcome"]);
+  assert.deepEqual(toStep("workspace_outcome"), ["workspace_summary"]);
+  assert.deepEqual(toStep("workspace_summary"), ["end"]);
+  const step = nodes.workspace_status;
+  assert.equal(step.component_type, "ApiNode");
+  assert.equal(step.url, nodes.comment_item.url);
+  assert.equal(step.http_method, "POST");
+  assert.deepEqual(step.data, { tool: "plane_status", input: {}, agent_run_id: "{{ cinatra_run_id }}" });
+  assert.deepEqual(step.outputs.map(o => o.title).sort(), Object.keys(STATUS).sort());
+  assert.equal(step.metadata.cinatra.riskClass, "read");
+  assert.equal(step.metadata.cinatra.publishes, false);
+  for (const id of reachableFrom("workspace_check")) {
+    const node = nodes[id];
+    if (node.component_type === "ApiNode") assert.equal(id, "workspace_status");
+    assert.ok(!node.metadata?.cinatra?.publishes);
+    assert.equal(node.metadata?.cinatra?.publishRows, undefined);
+  }
+});
+
+test("workspace wires the status fields and leaves the output empty on other roads", () => {
+  for (const outputs of [flow.outputs, nodes.end.outputs]) {
+    assert.deepEqual(outputs.find(o => o.title === "workspace"), { title: "workspace", type: "string", default: "" });
+  }
+  const edges = flow.data_flow_connections.map(e =>
+    e.source_node.$component_ref + "." + e.source_output + " -> " + e.destination_node.$component_ref + "." + e.destination_input);
+  assert.deepEqual(edges.filter(edge => edge.includes("workspace_") || edge.endsWith("end.workspace")).sort(), [
+    "start.project_ref -> workspace_check.project_ref",
+    "workspace_check.output -> workspace_gate.check",
+    "workspace_check.output -> workspace_refused.reason",
+    "workspace_refused.output -> end.summary",
+    "start.cinatra_run_id -> workspace_status.cinatra_run_id",
+    "workspace_status.reachable -> workspace_value.reachable",
+    "workspace_status.workspaceSlug -> workspace_value.workspaceSlug",
+    "workspace_status.projectId -> workspace_value.projectId",
+    "workspace_status.message -> workspace_summary.message",
+    "workspace_value.output -> workspace_outcome.workspace",
+    "workspace_value.output -> workspace_summary.workspace",
+    "workspace_value.output -> end.workspace",
+    "workspace_outcome.output -> end.outcome",
+    "workspace_summary.output -> end.summary",
+  ].sort());
 });
