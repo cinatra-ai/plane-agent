@@ -735,6 +735,7 @@ test("workspace checks the project reference before calling only plane_status wi
   assert.deepEqual(step.outputs.map(o => o.title).sort(), Object.keys(STATUS).sort());
   assert.equal(step.metadata.cinatra.riskClass, "read");
   assert.equal(step.metadata.cinatra.publishes, false);
+  assert.equal(step.metadata.cinatra.requiresApproval, false);
   for (const id of reachableFrom("workspace_check")) {
     const node = nodes[id];
     if (node.component_type === "ApiNode") assert.equal(id, "workspace_status");

@@ -30,6 +30,7 @@ Once a release of this package is published, install it from the Cinatra marketp
 
 ## Limits
 
+- For the request `workspace`, a connector that reports it is not reachable ends in the outcome `failed`; an HTTP error of that read ends the run with an error and no outcome
 - A write that ends in an HTTP error stops the run without a `failed` outcome or summary. If the first send used the released card, a retry writes nothing and its refusal may hide the first error. If the first send failed before using the card, a retry can write the released change once and the run then reports normally. Check Plane before trying again.
 - If a step with declared outputs receives an answer that is not a JSON object, the run stops with an error. A write may already be in Plane. The create step declares no outputs, so its answer is never read.
 - An HTTP error of a read also ends the run with an error

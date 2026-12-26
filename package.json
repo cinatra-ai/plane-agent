@@ -30,7 +30,7 @@
         "edgeType": "runtime",
         "versionConstraint": {
           "kind": "semver-range",
-          "range": "^0.1.0"
+          "range": "^0.2.0"
         },
         "requirement": "required",
         "kind": "artifact"
