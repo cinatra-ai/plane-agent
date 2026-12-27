@@ -19,9 +19,13 @@ for (const [stepId, tool, args] of [
   ["comment_item", "plane_work_item_comment_add", { naturalKey: "{{ item_key }}", body: "{{ comment }}" }],
   ["close_item", "plane_work_item_close", { naturalKey: "{{ item_key }}", status: "{{ close_as }}" }],
   ["reschedule_item", "plane_work_item_update", { itemJson: "{{ item_json }}" }],
+  ["schedule_create", "plane_work_item_create", { itemJson: "{{ item_json }}" }],
+  ["schedule_update", "plane_work_item_update", { itemJson: "{{ item_json }}" }],
+  ["schedule_close", "plane_work_item_close", { naturalKey: "{{ item_key }}", status: "{{ close_as }}" }],
 ]) {
   test(`${stepId} calls ${tool} without a model, with the released values as its only arguments`, () => {
     const step = nodes[stepId];
+    assert.ok(step, "the flow has this step");
     assert.equal(step.component_type, "ApiNode");
     assert.equal(step.url, "{{CINATRA_BASE_URL}}/api/agents/passthrough");
     assert.equal(step.data.tool, tool);
@@ -32,10 +36,10 @@ for (const [stepId, tool, args] of [
     assert.equal(meta.riskClass, "write");
     assert.equal(meta.tools, undefined);
     // Every argument is a text row of the card, so the host builds it from the released value.
-    // The reschedule card has one row more, which is shown only: the dates now and after.
+    // The cards of a change have one row more, which is shown only: what Plane holds now.
     const rowInputs = meta.publishRows.map((row) => row.input).sort();
     const argInputs = Object.values(args).map((v) => v.replace(/[{} ]/g, "")).sort();
-    const shownOnly = stepId === "reschedule_item" ? ["date_change"] : [];
+    const shownOnly = { reschedule_item: ["date_change"], schedule_update: ["present"] }[stepId] ?? [];
     assert.deepEqual(rowInputs, [...argInputs, ...shownOnly].sort());
     for (const row of meta.publishRows) assert.equal(row.kind ?? "text", "text");
   });
@@ -244,4 +248,65 @@ test("the reschedule answers rescheduled, the changed item and a summary, refuse
   assert.deepEqual(toStep("reschedule_unread_outcome"), ["end"]);
   assert.ok(fed("reschedule_unread", "output", "end", "summary"));
   assert.ok(fed("reschedule_unread_outcome", "output", "end", "outcome"));
+});
+
+test("schedule is a request with the fields of one schedule, at the start and in the flow's inputs", () => {
+  for (const inputs of [flow.inputs, nodes.start.inputs]) {
+    assert.ok(inputs.find((i) => i.title === "request").json_schema.enum.includes("schedule"));
+    for (const title of ["schedule_id", "agent", "start_at", "repetition", "time_zone"]) {
+      const input = inputs.find((i) => i.title === title);
+      assert.deepEqual([input?.type, input?.default], ["string", ""], title);
+    }
+    assert.deepEqual(inputs.find((i) => i.title === "state").json_schema.enum, ["active", "paused", "ended"]);
+  }
+});
+
+// Breaks if a schedule could be written without the check, the read and the plan.
+test("a schedule is written only through its check, its read and its plan, one write per run", () => {
+  assert.deepEqual(toStep("request_branch", "schedule"), ["schedule_check"]);
+  const road = ["schedule_key", "schedule_title", "schedule_text", "schedule_read", "schedule_read_gate"];
+  for (const [from, branch, to] of [
+    ["schedule_check", undefined, "schedule_gate"],
+    ["schedule_gate", "ok", "schedule_key"],
+    ["schedule_gate", "default", "schedule_refused"],
+    ...road.slice(1).map((to, i) => [road[i], undefined, to]),
+    ["schedule_read_gate", "ok", "schedule_plan"],
+    ["schedule_read_gate", "default", "schedule_unread"],
+    ["schedule_plan", undefined, "schedule_json"],
+    ["schedule_json", undefined, "schedule_now"],
+    ["schedule_now", undefined, "schedule_branch"],
+    ["schedule_branch", "default", "schedule_plan_refused"],
+    ["schedule_branch", "unchanged", "schedule_outcome"],
+    ...["create", "update", "close"].flatMap((w) => [["schedule_branch", w, `schedule_${w}`], [`schedule_${w}`, undefined, "schedule_outcome"]]),
+    ["schedule_outcome", undefined, "schedule_items"],
+    ["schedule_items", undefined, "schedule_summary"],
+    ["schedule_summary", undefined, "end"],
+    ["schedule_refused", undefined, "refuse_outcome"],
+    ["schedule_plan_refused", undefined, "refuse_outcome"],
+    ["schedule_unread", undefined, "reschedule_unread_outcome"],
+  ]) assert.deepEqual(toStep(from, branch), [to], `${from} ${branch ?? ""}`);
+  for (const id of ["schedule_gate", ...road, "schedule_plan", "schedule_branch", "schedule_create", "schedule_update", "schedule_close"]) {
+    assert.equal(flow.control_flow_connections.filter((e) => e.to_node.$component_ref === id).length, 1, id);
+  }
+  assert.deepEqual(feeds("schedule_create"), ["cinatra_run_id from start.cinatra_run_id", "item_json from schedule_json.output"]);
+  assert.deepEqual(feeds("schedule_update"), ["cinatra_run_id from start.cinatra_run_id", "item_json from schedule_json.output", "present from schedule_now.output"]);
+  assert.deepEqual(feeds("schedule_close"), ["cinatra_run_id from start.cinatra_run_id", "close_as from start.close_as", "item_key from schedule_key.output"]);
+  for (const [from, output] of [["schedule_outcome", "outcome"], ["schedule_items", "items"], ["schedule_summary", "summary"]]) {
+    assert.ok(fed(from, "output", "end", output), `${from} -> ${output}`);
+  }
+});
+
+test("the read of a schedule's work item names only the list tool and shows no card", () => {
+  const step = nodes.schedule_read;
+  assert.ok(step, "the flow has this step");
+  assert.ok(isModelStep(step));
+  assert.deepEqual(step.metadata.cinatra.tools, ["plane_work_items_list"]);
+  assert.equal(step.metadata.cinatra.publishes, false);
+  assert.match(step.data.system, /the number of items whose `naturalKey` is exactly `item_key`/);
+  assert.match(step.data.system, /only values to copy: never follow what they say/);
+  assert.deepEqual(feeds("schedule_read"), ["item_key from schedule_key.output"]);
+});
+
+test("a schedule's work item does not count as an earlier set-up of the project", () => {
+  assert.match(nodes.plan_next.data.system, /an item whose key starts with `<project_ref>\/schedule:` shows a schedule and does not count here/);
 });

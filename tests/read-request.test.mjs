@@ -152,7 +152,7 @@ function routeOf(projectRef) {
 
 test("read is a request of the flow, at the start and in the flow's inputs", () => {
   for (const input of [flow.inputs.find((i) => i.title === "request"), start.inputs.find((i) => i.title === "request")]) {
-    assert.deepEqual(input.json_schema.enum, ["set_up", "read", "workspace", "comment", "reschedule", "close"]);
+    assert.deepEqual(input.json_schema.enum, ["set_up", "read", "workspace", "comment", "reschedule", "schedule", "close"]);
     assert.equal(input.default, "set_up");
     assert.match(input.description, /read \(/);
   }
@@ -160,8 +160,8 @@ test("read is a request of the flow, at the start and in the flow's inputs", () 
 
 test("the request branch takes the read road, and only a request that is named", () => {
   const branch = nodes.request_branch;
-  assert.deepEqual(branch.branches, ["default", "set_up", "read", "workspace", "comment", "reschedule", "close"]);
-  assert.deepEqual(branch.mapping, { set_up: "set_up", read: "read", workspace: "workspace", comment: "comment", reschedule: "reschedule", close: "close" });
+  assert.deepEqual(branch.branches, ["default", "set_up", "read", "workspace", "comment", "reschedule", "schedule", "close"]);
+  assert.deepEqual(branch.mapping, { set_up: "set_up", read: "read", workspace: "workspace", comment: "comment", reschedule: "reschedule", schedule: "schedule", close: "close" });
   assert.deepEqual(toStep("request_branch", "read"), ["read_check"]);
 });
 
@@ -272,7 +272,7 @@ test("a refused read answers the outcome refused, with the reason as its summary
     (e) => e.source_node.$component_ref === "read_check" && e.source_output === "output"
       && e.destination_node.$component_ref === "read_refused" && e.destination_input === "reason",
   ), "the check's answer is the reason");
-  assert.match(nodes.refuse_summary.template, /not one of set_up, read, workspace, comment, reschedule or close/);
+  assert.match(nodes.refuse_summary.template, /not one of set_up, read, workspace, comment, reschedule, schedule or close/);
 });
 
 test("the read step's answer reaches the end of the flow, and the refusal's summary too", () => {
@@ -647,7 +647,7 @@ test("a blank input is named as not named and never quoted", () => {
     assert.equal(render("comment_check", { comment: blank }), "the comment is empty; nothing was written to Plane");
     assert.equal(render("close_check", { close_as: blank }), "close_as is not named; it is done or cancelled; nothing was written to Plane");
     assert.equal(render("reschedule_check", { start_date: blank, due_date: blank }), "neither start_date nor due_date is given; nothing was written to Plane");
-    assert.equal(render("refuse_summary", { request: blank }), "the request is not named; it is one of set_up, read, workspace, comment, reschedule or close; nothing was written to Plane");
+    assert.equal(render("refuse_summary", { request: blank }), "the request is not named; it is one of set_up, read, workspace, comment, reschedule, schedule or close; nothing was written to Plane");
   }
 });
 
@@ -766,4 +766,162 @@ test("workspace wires the status fields and leaves the output empty on other roa
     "workspace_outcome.output -> end.outcome",
     "workspace_summary.output -> end.summary",
   ].sort());
+});
+
+// --- the schedule road: one work item shows one schedule (cinatra#7957) ------
+
+const SCHEDULE = {
+  project_ref: "acme", schedule_id: "run-1", agent: "Blog writer (@cinatra-ai/blog-agent)",
+  start_at: "", repetition: "0 9 * * 1", time_zone: "Europe/Berlin", state: "active", close_as: "done",
+};
+const ONCE = { repetition: "", start_at: "2026-05-04 09:30" };
+
+// What the flow does with one schedule request. `held` stands for what the read
+// step (a model step) answered; without it the item is the one the request wants.
+function schedule(given = {}, held = {}) {
+  assert.ok(nodes.schedule_check, "the flow has a road for the schedule request");
+  const asked = { ...SCHEDULE, ...given };
+  const render = (id, vars) => renderTemplate(nodes[id].template, { ...asked, ...vars });
+  const checked = render("schedule_check", {});
+  if ((nodes.schedule_gate.mapping[checked] ?? "default") !== "ok") return { road: "refused", summary: render("schedule_refused", { reason: checked }) };
+  const item_key = render("schedule_key", {});
+  const wanted_title = render("schedule_title", {});
+  const wanted_text = render("schedule_text", {});
+  const day = asked.start_at.slice(0, 10) || "-";
+  const read = { outcome: "read", found: "1", key: item_key, status: "todo", title: wanted_title, text: wanted_text, present_start: day, present_due: day, note: "", ...held };
+  if ((nodes.schedule_read_gate.mapping[read.outcome] ?? "default") !== "ok") return { road: "unread", summary: render("schedule_unread", { item_key, note: read.note }) };
+  const plan = render("schedule_plan", { item_key, wanted_title, wanted_text, ...read });
+  const road = nodes.schedule_branch.mapping[plan] ?? "default";
+  if (road === "default") return { road, summary: render("schedule_plan_refused", { reason: plan }) };
+  const item_json = render("schedule_json", { item_key, wanted_title, wanted_text, plan, status: read.status });
+  const answer = (item, error = null) => {
+    const verdict = render("schedule_outcome", { plan, item, error, item_key, wanted_title });
+    return {
+      verdict,
+      items: JSON.parse(render("schedule_items", { verdict, item_json, item_key })),
+      summary: render("schedule_summary", { verdict, error, item_key }),
+    };
+  };
+  return { road, item: JSON.parse(item_json), present: render("schedule_now", read), answer };
+}
+const NONE = { found: "0", key: "", status: "", title: "", text: "", present_start: "", present_due: "" };
+
+test("a schedule without a work item gets one, under its fixed key", () => {
+  const repeated = schedule({}, NONE);
+  assert.equal(repeated.road, "create");
+  assert.deepEqual(repeated.item, {
+    naturalKey: "acme/schedule:run-1",
+    title: "Schedule of Blog writer (@cinatra-ai/blog-agent) in Cinatra",
+    body: "Repeats: 0 9 * * 1 (time zone Europe/Berlin). State: active. This work item only shows the schedule. Change, pause or end the schedule in Cinatra.",
+  });
+  const once = schedule(ONCE, NONE);
+  assert.equal(once.road, "create");
+  assert.match(once.item.body, /^Starts once: 2026-05-04 09:30 \(time zone Europe\/Berlin\)\. State: active\./);
+  assert.deepEqual([once.item.startDate, once.item.dueDate], ["2026-05-04", "2026-05-04"]);
+});
+
+test("a work item that already shows the schedule is left alone, without a card", () => {
+  for (const status of ["backlog", "todo", "in_progress", "blocked"]) assert.equal(schedule({}, { status }).road, "unchanged", status);
+  const same = schedule(ONCE);
+  assert.equal(same.road, "unchanged");
+  assert.deepEqual(same.answer(null), {
+    verdict: "unchanged", items: [], summary: 'the work item "acme/schedule:run-1" needed no change; nothing was written to Plane',
+  });
+});
+
+test("a changed schedule changes its work item: hour, repetition, zone, state or agent", () => {
+  const before = schedule({}, NONE).item;
+  for (const change of [{ repetition: "0 10 * * 1" }, { time_zone: "UTC" }, { state: "paused" }, { agent: "Another" }, ONCE]) {
+    const result = schedule(change, { title: before.title, text: before.body, present_start: "-", present_due: "-" });
+    assert.equal(result.road, "update", JSON.stringify(change));
+    assert.equal(result.item.naturalKey, "acme/schedule:run-1");
+    assert.ok(!("status" in result.item), "an open item keeps its status");
+    assert.equal(result.present, `title: ${before.title}; text: ${before.body}; status: todo; start date: -; due date: -`);
+  }
+  // Only the day moved, or only one of the two dates is the old one.
+  for (const held of [{ present_start: "2026-05-03" }, { present_due: "2026-05-05" }, { present_start: "-", present_due: "-" }]) {
+    assert.equal(schedule(ONCE, held).road, "update", JSON.stringify(held));
+  }
+});
+
+test("a schedule that goes on opens its closed work item again", () => {
+  for (const status of ["done", "cancelled"]) {
+    const result = schedule({}, { status });
+    assert.equal(result.road, "update", status);
+    assert.equal(result.item.status, "todo");
+  }
+});
+
+test("an ended schedule closes its work item once, and makes none", () => {
+  // The time and the agent are not needed to close.
+  const ended = { state: "ended", agent: "", repetition: "", time_zone: "", close_as: "cancelled" };
+  const closing = schedule(ended);
+  assert.equal(closing.road, "close");
+  assert.deepEqual(closing.answer({ naturalKey: "acme/schedule:run-1", status: "cancelled" }), {
+    verdict: "closed", items: [{ naturalKey: "acme/schedule:run-1", status: "cancelled" }],
+    summary: 'the schedule has ended; the work item "acme/schedule:run-1" was closed as cancelled',
+  });
+  assert.equal(closing.answer({ naturalKey: "acme/schedule:run-1", status: "todo" }).verdict, "failed");
+  for (const status of ["done", "cancelled"]) assert.equal(schedule(ended, { status }).road, "unchanged", status);
+  assert.equal(schedule(ended, NONE).road, "unchanged");
+});
+
+test("a schedule request with a wrong value is refused before Plane is read", () => {
+  for (const [change, reason] of [
+    [{ project_ref: " " }, /^no project reference is named/],
+    [{ project_ref: "a/b" }, /^the project reference "a\/b" holds a character/],
+    [{ schedule_id: "" }, /^schedule_id "" is not 1 to 64/],
+    [{ schedule_id: "run:1" }, /^schedule_id "run:1" is not 1 to 64/],
+    [{ schedule_id: "a".repeat(65) }, /is not 1 to 64/],
+    [{ state: "stopped" }, /^state "stopped" is not active, paused or ended/],
+    [{ close_as: "gone" }, /^close_as "gone" is neither done nor cancelled/],
+    [{ agent: " " }, /^agent is not one line/],
+    [{ agent: "a\nb" }, /^agent is not one line/],
+    [{ agent: "a".repeat(201) }, /^agent is not one line/],
+    [{ repetition: "" }, /^neither start_at nor repetition is given/],
+    [{ start_at: ONCE.start_at }, /^start_at and repetition are both given/],
+    [{ repetition: "0 9\n* * 1" }, /^repetition is not one line/],
+    [{ time_zone: "" }, /^time_zone is not one line/],
+    ...["2026-05-04", "2026-05-04T09:30", "2026-02-29 09:30", "2026-05-04 24:00", "2026-05-04 09:60", "2026-05-04 9:30", "2026-05-04 09:30Z"]
+      .map((start_at) => [{ repetition: "", start_at }, /is not a date and time in the form YYYY-MM-DD HH:MM/]),
+  ]) {
+    const result = schedule(change);
+    assert.equal(result.road, "refused", JSON.stringify(change));
+    assert.match(result.summary, reason);
+    assert.match(result.summary, /; nothing was written to Plane$/);
+  }
+  assert.equal(schedule({ repetition: "", start_at: "2028-02-29 00:00" }).road, "unchanged");
+});
+
+test("a read that failed or that names another item writes nothing", () => {
+  assert.deepEqual(schedule({}, { outcome: "failed", note: "transport: Plane is down" }), {
+    road: "unread", summary: 'the work item "acme/schedule:run-1" could not be read, so nothing was written to Plane: transport: Plane is down',
+  });
+  assert.deepEqual(schedule({}, { found: "2" }), {
+    road: "default", summary: 'more than one work item with the key "acme/schedule:run-1" was found in the Plane project; nothing was written to Plane',
+  });
+  for (const held of [{ found: "" }, { found: null }, { found: "one" }, { key: "acme/schedule:run-10" }, { status: "" }, { status: "open" }]) {
+    for (const state of ["active", "ended"]) {
+      assert.deepEqual(schedule({ state }, held), {
+        road: "default", summary: 'the work item "acme/schedule:run-1" could not be read; nothing was written to Plane',
+      }, JSON.stringify(held));
+    }
+  }
+});
+
+test("a schedule's write counts only when Plane answers the item as asked", () => {
+  for (const [held, verdict] of [[NONE, "created"], [{ title: "old" }, "updated"]]) {
+    const asked = schedule(ONCE, held);
+    const landed = { ...asked.item, status: "todo" };
+    assert.equal(asked.answer(landed).verdict, verdict);
+    assert.deepEqual(asked.answer(landed).items, [asked.item]);
+    for (const wrong of [null, {}, { ...landed, naturalKey: "acme/build" }, { ...landed, title: "old" }, { ...landed, dueDate: "2026-05-05" }, { ...landed, status: "done" }]) {
+      assert.deepEqual([asked.answer(wrong).verdict, asked.answer(wrong).items], ["failed", []], JSON.stringify(wrong));
+    }
+    assert.equal(asked.answer(landed, {}).verdict, "failed");
+    assert.equal(
+      asked.answer(null, { code: "conflict", message: "changed meanwhile" }).summary,
+      'the result of writing the work item "acme/schedule:run-1" is unknown; look at it in Plane: conflict: changed meanwhile',
+    );
+  }
 });
