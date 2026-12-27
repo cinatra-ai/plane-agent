@@ -19,9 +19,9 @@ permissions:
 
 jobs:
   extension-conformance-gate:
-    uses: cinatra-ai/cinatra/.github/workflows/extension-conformance-gate-reusable.yml@2e0f102bc486b0c7599a17e845952e6c1f432d40 # v0.1.8-next.2e0f102
+    uses: cinatra-ai/cinatra/.github/workflows/extension-conformance-gate-reusable.yml@f37d9d7710449c783089b1b965d70b71e4a17071 # v0.1.8
     with:
-      ref: 2e0f102bc486b0c7599a17e845952e6c1f432d40
+      ref: f37d9d7710449c783089b1b965d70b71e4a17071
       enforce: true
 
   # One check name that a branch rule can require. It runs whatever became of
