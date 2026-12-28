@@ -797,7 +797,7 @@ function schedule(given = {}, held = {}) {
   if (road === "default") return { road, summary: render("schedule_plan_refused", { reason: plan }) };
   const item_json = render("schedule_json", { item_key, wanted_title, wanted_text, plan, status: read.status });
   const answer = (item, error = null) => {
-    const verdict = render("schedule_outcome", { plan, item, error, item_key, wanted_title, wanted_text });
+    const verdict = render("schedule_outcome", { plan, status: read.status, item, error, item_key, wanted_title, wanted_text });
     return {
       verdict,
       items: JSON.parse(render("schedule_items", { verdict, item_json, item_key })),
@@ -840,6 +840,14 @@ test("a changed schedule changes its work item: hour, repetition, zone, state or
     assert.ok(!("status" in result.item), "an open item keeps its status");
     assert.equal(result.present, `title: ${before.title}; text: ${before.body}; status: todo; start date: -; due date: -`);
   }
+  // One thing of a one-time schedule moved, on the same day.
+  const one = schedule(ONCE, NONE).item;
+  for (const change of [{ start_at: "2026-05-04 10:30" }, { time_zone: "UTC" }, { state: "paused" }]) {
+    const result = schedule({ ...ONCE, ...change }, { title: one.title, text: one.body });
+    assert.equal(result.road, "update", JSON.stringify(change));
+    assert.notEqual(result.item.body, one.body);
+    assert.deepEqual([result.item.startDate, result.item.dueDate], [one.startDate, one.dueDate]);
+  }
   // Only the day moved, or only one of the two dates is the old one.
   for (const held of [{ present_start: "2026-05-03" }, { present_due: "2026-05-05" }, { present_start: "-", present_due: "-" }]) {
     assert.equal(schedule(ONCE, held).road, "update", JSON.stringify(held));
@@ -851,6 +859,18 @@ test("a schedule that goes on opens its closed work item again", () => {
     const result = schedule({}, { status });
     assert.equal(result.road, "update", status);
     assert.equal(result.item.status, "todo");
+    // It counts as open again only with the status that was asked for.
+    assert.deepEqual([result.answer(result.item).verdict, result.answer(result.item).items], ["updated", [result.item]]);
+    for (const other of ["backlog", "in_progress", "blocked", "done", "cancelled"]) {
+      const answered = result.answer({ ...result.item, status: other });
+      assert.deepEqual([answered.verdict, answered.items], ["failed", []], `${status} ${other}`);
+      assert.match(answered.summary, /does not hold what was asked/);
+    }
+  }
+  // No status is asked for an item that is open: any open one is right.
+  for (const status of ["backlog", "todo", "in_progress", "blocked"]) {
+    const result = schedule({}, { title: "old", status });
+    assert.equal(result.answer({ ...result.item, status }).verdict, "updated", status);
   }
 });
 

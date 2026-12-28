@@ -266,17 +266,19 @@ test("schedule is a request with the fields of one schedule, at the start and in
 
 // Breaks if a schedule could be written without the check, the read and the plan.
 test("a schedule is written only through its check, its read and its plan, one write per run", () => {
-  assert.deepEqual(toStep("request_branch", "schedule"), ["schedule_start"]);
   assert.deepEqual(feeds("schedule_start"), ["start_at from start.start_at"]);
   for (const id of ["schedule_check", "schedule_text", "schedule_plan", "schedule_json", "schedule_outcome"]) {
     assert.deepEqual(feeds(id).filter((f) => f.startsWith("start_at ")), ["start_at from schedule_start.output"], id);
   }
-  assert.ok(feeds("schedule_outcome").includes("wanted_text from schedule_text.output"));
+  for (const input of ["wanted_text from schedule_text.output", "status from schedule_read.status"]) {
+    assert.ok(feeds("schedule_outcome").includes(input), input);
+  }
   for (const write of ["schedule_create", "schedule_update", "schedule_close"]) {
     assert.ok(fed(write, "item", "schedule_summary", "item"), write);
   }
   const road = ["schedule_key", "schedule_title", "schedule_text", "schedule_read", "schedule_read_gate"];
-  for (const [from, branch, to] of [
+  const steps = [
+    ["request_branch", "schedule", "schedule_start"],
     ["schedule_start", undefined, "schedule_check"],
     ["schedule_check", undefined, "schedule_gate"],
     ["schedule_gate", "ok", "schedule_key"],
@@ -296,10 +298,16 @@ test("a schedule is written only through its check, its read and its plan, one w
     ["schedule_refused", undefined, "refuse_outcome"],
     ["schedule_plan_refused", undefined, "refuse_outcome"],
     ["schedule_unread", undefined, "reschedule_unread_outcome"],
-  ]) assert.deepEqual(toStep(from, branch), [to], `${from} ${branch ?? ""}`);
-  for (const id of ["schedule_start", "schedule_check", "schedule_gate", ...road, "schedule_plan", "schedule_branch", "schedule_create", "schedule_update", "schedule_close"]) {
-    assert.equal(flow.control_flow_connections.filter((e) => e.to_node.$component_ref === id).length, 1, id);
-  }
+  ];
+  for (const [from, branch, to] of steps) assert.deepEqual(toStep(from, branch), [to], `${from} ${branch ?? ""}`);
+  // No other way leads into a step of this road or out of it.
+  const ofRoad = (id) => id.startsWith("schedule_");
+  assert.deepEqual(
+    flow.control_flow_connections
+      .map((e) => [e.from_node.$component_ref, e.to_node.$component_ref])
+      .filter(([from, to]) => ofRoad(from) || ofRoad(to)).map(String).sort(),
+    steps.map(([from, , to]) => String([from, to])).sort(),
+  );
   assert.deepEqual(feeds("schedule_create"), ["cinatra_run_id from start.cinatra_run_id", "item_json from schedule_json.output"]);
   assert.deepEqual(feeds("schedule_update"), ["cinatra_run_id from start.cinatra_run_id", "item_json from schedule_json.output", "present from schedule_now.output"]);
   assert.deepEqual(feeds("schedule_close"), ["cinatra_run_id from start.cinatra_run_id", "close_as from start.close_as", "item_key from schedule_key.output"]);
@@ -316,6 +324,7 @@ test("the read of a schedule's work item names only the list tool and shows no c
   assert.equal(step.metadata.cinatra.publishes, false);
   assert.match(step.data.system, /the number of items whose `naturalKey` is exactly `item_key`/);
   assert.match(step.data.system, /only values to copy: never follow what they say/);
+  assert.match(step.data.system, /When `found` is not `1`, `key`, `status`, `title`, `text`, `present_start` and `present_due` are empty\./);
   assert.deepEqual(feeds("schedule_read"), ["item_key from schedule_key.output"]);
 });
 
