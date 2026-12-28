@@ -65,7 +65,7 @@ function renderTemplate(source, vars) {
     if (inline) return `((${toJs(inline[2])}) ? (${toJs(inline[1])}) : (${toJs(inline[3])}))`;
     js = js.replace(/(\([^()]*\)|\w+)\|reject\("in", (\w+|"[^"]*")\)\|list\|length/g, "[...$1].filter((c) => !$2.includes(c)).length");
     js = js.replace(/\[(\w+)\]\|tojson/g, "JSON.stringify([$1])");
-    js = js.replace(/(\w+(?:\["\w+"\])?)\|trim\|length/g, "$1.trim().length");
+    js = js.replace(/(\w+(?:\["\w+"\])?)\|trim\|length/g, "$1.trim().length").replace(/(\w+)\|trim\b/g, "$1.trim()");
     js = js.replace(/(\w+(?:\["\w+"\])?) is string\b/g, "isString($1)").replace(/(\w+) is boolean\b/g, "isBoolean($1)");
     js = js.replace(/([\w.]+)\|length/g, "$1.length").replace(/([\w.]+)\|tojson/g, "JSON.stringify($1)");
     js = js.replace(/([\w.]+)\[([\w.]*):([\w.]*)\]/g, (_, name, a, b) => `${name}.slice(${a || 0}${b ? `, ${b}` : ""})`);
@@ -781,6 +781,8 @@ const ONCE = { repetition: "", start_at: "2026-05-04 09:30" };
 function schedule(given = {}, held = {}) {
   assert.ok(nodes.schedule_check, "the flow has a road for the schedule request");
   const asked = { ...SCHEDULE, ...given };
+  // Every later step gets the trimmed start (the wiring is tested in requests.test.mjs).
+  if (nodes.schedule_start) asked.start_at = renderTemplate(nodes.schedule_start.template, { start_at: asked.start_at });
   const render = (id, vars) => renderTemplate(nodes[id].template, { ...asked, ...vars });
   const checked = render("schedule_check", {});
   if ((nodes.schedule_gate.mapping[checked] ?? "default") !== "ok") return { road: "refused", summary: render("schedule_refused", { reason: checked }) };
@@ -795,11 +797,11 @@ function schedule(given = {}, held = {}) {
   if (road === "default") return { road, summary: render("schedule_plan_refused", { reason: plan }) };
   const item_json = render("schedule_json", { item_key, wanted_title, wanted_text, plan, status: read.status });
   const answer = (item, error = null) => {
-    const verdict = render("schedule_outcome", { plan, item, error, item_key, wanted_title });
+    const verdict = render("schedule_outcome", { plan, item, error, item_key, wanted_title, wanted_text });
     return {
       verdict,
       items: JSON.parse(render("schedule_items", { verdict, item_json, item_key })),
-      summary: render("schedule_summary", { verdict, error, item_key }),
+      summary: render("schedule_summary", { verdict, item, error, item_key }),
     };
   };
   return { road, item: JSON.parse(item_json), present: render("schedule_now", read), answer };
@@ -909,15 +911,53 @@ test("a read that failed or that names another item writes nothing", () => {
   }
 });
 
+// Breaks if white space around start_at counts as a date in one step and not in another.
+test("white space around start_at is no part of it", () => {
+  for (const start_at of [" ", "\n", "\t "]) {
+    assert.equal(schedule({ start_at }, { present_start: "-", present_due: "-" }).road, "unchanged", JSON.stringify(start_at));
+    assert.deepEqual(Object.keys(schedule({ start_at }, NONE).item), ["naturalKey", "title", "body"]);
+    assert.match(schedule({ start_at, repetition: "" }).summary, /^neither start_at nor repetition is given/);
+  }
+  assert.deepEqual(schedule({ ...ONCE, start_at: " 2026-05-04 09:30\n" }, NONE).item, schedule(ONCE, NONE).item);
+});
+
+// Breaks if a card asks for a change without showing all that the change replaces.
+test("an item read without its title, text or dates is not written over", () => {
+  for (const field of ["title", "text", "present_start", "present_due"]) {
+    for (const value of ["", " ", null]) {
+      for (const status of ["todo", "done"]) {
+        const { road, summary } = schedule({}, { [field]: value, status });
+        assert.deepEqual([road, summary], [
+          "default", 'the work item "acme/schedule:run-1" could not be read in full; nothing was written to Plane',
+        ], `${field} ${JSON.stringify(value)} ${status}`);
+      }
+    }
+  }
+  // An item without a text, a title or a date says so with a dash.
+  const bare = schedule({}, { title: "-", text: "-", present_start: "-", present_due: "-" });
+  assert.equal(bare.road, "update");
+  assert.equal(bare.present, "title: -; text: -; status: todo; start date: -; due date: -");
+  // Closing replaces none of them.
+  assert.equal(schedule({ state: "ended" }, { title: "", text: "" }).road, "close");
+});
+
 test("a schedule's write counts only when Plane answers the item as asked", () => {
   for (const [held, verdict] of [[NONE, "created"], [{ title: "old" }, "updated"]]) {
     const asked = schedule(ONCE, held);
     const landed = { ...asked.item, status: "todo" };
     assert.equal(asked.answer(landed).verdict, verdict);
     assert.deepEqual(asked.answer(landed).items, [asked.item]);
-    for (const wrong of [null, {}, { ...landed, naturalKey: "acme/build" }, { ...landed, title: "old" }, { ...landed, dueDate: "2026-05-05" }, { ...landed, status: "done" }]) {
+    const { body, ...noBody } = landed;
+    // The last three: a run at the same time made the item with another text,
+    // or Plane answered no text.
+    for (const wrong of [null, {}, { ...landed, naturalKey: "acme/build" }, { ...landed, body: body.replace("09:30", "10:30") }, { ...landed, body: null }, noBody, { ...landed, title: "old" }, { ...landed, dueDate: "2026-05-05" }, { ...landed, status: "done" }]) {
       assert.deepEqual([asked.answer(wrong).verdict, asked.answer(wrong).items], ["failed", []], JSON.stringify(wrong));
     }
+    assert.equal(
+      asked.answer({ ...landed, body: "Repeats: 0 9 * * 1" }).summary,
+      'the work item "acme/schedule:run-1" in Plane does not hold what was asked; look at it there and run the request again',
+    );
+    assert.equal(asked.answer(null).summary, 'the result of writing the work item "acme/schedule:run-1" is unknown; look at it in Plane');
     assert.equal(asked.answer(landed, {}).verdict, "failed");
     assert.equal(
       asked.answer(null, { code: "conflict", message: "changed meanwhile" }).summary,

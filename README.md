@@ -16,6 +16,6 @@ Use Plane directly or through Project Manager. Give a project reference and one 
 - `workspace` returns `<workspaceSlug>/<projectId>`. Reported unreachability or a blank or missing part returns `failed` and an empty value.
 - Give an `item_key` of this project; a key of another project is refused before any write. `comment` posts exact plain text. `close` changes only status to `done` or `cancelled`.
 - `reschedule` shows old and new dates. Supply `start_date`, `due_date` or both (YYYY-MM-DD). Only supplied dates change. Before the card it refuses missing or duplicate items, invalid dates and a due date before the start.
-- `schedule` keeps one item per schedule of Cinatra, `<project reference>/schedule:<schedule_id>`. Give `agent`, `time_zone`, `state` and either `start_at` (`YYYY-MM-DD HH:MM`) or `repetition`. It makes, changes or reopens the item, and closes it once `state` is `ended`. A new text replaces the item's text. No difference means no card. A date is never removed.
-- `failed` after a card means that the result is unknown: check Plane.
+- `schedule` keeps one item per schedule of Cinatra, `<project reference>/schedule:<schedule_id>`. Give `agent`, `time_zone`, `state` and either `start_at` (`YYYY-MM-DD HH:MM`) or `repetition`. For an ended schedule give only `schedule_id` and `state`. It makes, changes or reopens the item, and closes it once `state` is `ended`. A new text replaces the item's text. No difference means no card. A date is never removed.
+- `failed` after a card means that the result is unknown or not as asked: check Plane.
 - HTTP errors stop the run without an outcome or summary. Check Plane before retrying. A retry after card use writes nothing. If unused, a retry can write once.
