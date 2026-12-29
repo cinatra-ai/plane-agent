@@ -19,9 +19,12 @@ for (const [stepId, tool, args] of [
   ["comment_item", "plane_work_item_comment_add", { naturalKey: "{{ item_key }}", body: "{{ comment }}" }],
   ["close_item", "plane_work_item_close", { naturalKey: "{{ item_key }}", status: "{{ close_as }}" }],
   ["reschedule_item", "plane_work_item_update", { itemJson: "{{ item_json }}" }],
+  ["schedule_create", "plane_work_item_create", { itemJson: "{{ item_json }}" }],
+  ["schedule_close", "plane_work_item_close", { naturalKey: "{{ item_key }}", status: "{{ close_as }}" }],
 ]) {
   test(`${stepId} calls ${tool} without a model, with the released values as its only arguments`, () => {
     const step = nodes[stepId];
+    assert.ok(step, "the flow has this step");
     assert.equal(step.component_type, "ApiNode");
     assert.equal(step.url, "{{CINATRA_BASE_URL}}/api/agents/passthrough");
     assert.equal(step.data.tool, tool);
@@ -244,4 +247,95 @@ test("the reschedule answers rescheduled, the changed item and a summary, refuse
   assert.deepEqual(toStep("reschedule_unread_outcome"), ["end"]);
   assert.ok(fed("reschedule_unread", "output", "end", "summary"));
   assert.ok(fed("reschedule_unread_outcome", "output", "end", "outcome"));
+});
+
+test("schedule is a request with the fields of one schedule, at the start and in the flow's inputs", () => {
+  for (const inputs of [flow.inputs, nodes.start.inputs]) {
+    assert.ok(inputs.find((i) => i.title === "request").json_schema.enum.includes("schedule"));
+    for (const title of ["schedule_id", "agent", "start_at", "repetition", "time_zone"]) {
+      const input = inputs.find((i) => i.title === title);
+      assert.deepEqual([input?.type, input?.default], ["string", ""], title);
+    }
+    assert.deepEqual(inputs.find((i) => i.title === "state").json_schema.enum, ["active", "paused", "ended"]);
+    for (const title of ["agent", "start_at", "repetition", "time_zone"]) {
+      assert.match(inputs.find((i) => i.title === title).description, / Not needed when state is ended\.$/, title);
+    }
+  }
+});
+
+// Breaks if a schedule could be written without its check, or if a step is fed from a wrong output.
+test("a schedule is written only behind its check, one write per run, and every step has its own sources", () => {
+  const steps = [
+    ["request_branch", "schedule", "schedule_start"],
+    ["schedule_start", undefined, "schedule_check"],
+    ["schedule_check", undefined, "schedule_key"],
+    ["schedule_key", undefined, "schedule_title"],
+    ["schedule_title", undefined, "schedule_text"],
+    ["schedule_text", undefined, "schedule_json"],
+    ["schedule_json", undefined, "schedule_gate"],
+    ["schedule_gate", "default", "schedule_refused"],
+    ["schedule_refused", undefined, "refuse_outcome"],
+    ["schedule_gate", "create", "schedule_create"],
+    ["schedule_create", undefined, "schedule_outcome"],
+    ["schedule_gate", "close", "schedule_close"],
+    ["schedule_close", undefined, "schedule_outcome"],
+    ["schedule_outcome", undefined, "schedule_items"],
+    ["schedule_items", undefined, "schedule_summary"],
+    ["schedule_summary", undefined, "end"],
+  ];
+  for (const [from, branch, to] of steps) assert.deepEqual(toStep(from, branch), [to], `${from} ${branch ?? ""}`);
+  // No other way leads into a step of this road or out of it.
+  const ofRoad = (id) => id.startsWith("schedule_");
+  assert.deepEqual(
+    flow.control_flow_connections
+      .map((e) => [e.from_node.$component_ref, e.to_node.$component_ref])
+      .filter(([from, to]) => ofRoad(from) || ofRoad(to)).map(String).sort(),
+    steps.map(([from, , to]) => String([from, to])).sort(),
+  );
+  const run = "cinatra_run_id from start.cinatra_run_id";
+  const key = "item_key from schedule_key.output";
+  const day = "start_at from schedule_start.output";
+  const own = (...names) => names.map((name) => `${name} from start.${name}`);
+  const written = (name) => ["schedule_close", "schedule_create"].map((step) => `${name} from ${step}.${name}`);
+  const sources = {
+    schedule_start: own("start_at"),
+    schedule_check: [...own("project_ref", "schedule_id", "agent", "repetition", "time_zone", "state", "close_as"), day],
+    schedule_gate: ["check from schedule_check.output"],
+    schedule_key: own("project_ref", "schedule_id"),
+    schedule_title: own("agent"),
+    schedule_text: [...own("repetition", "time_zone"), day],
+    schedule_json: [key, day, "wanted_title from schedule_title.output", "wanted_text from schedule_text.output"],
+    schedule_create: [run, "item_json from schedule_json.output"],
+    schedule_close: [run, key, ...own("close_as")],
+    schedule_outcome: [
+      "plan from schedule_check.output", "created from schedule_create.created", ...written("item"), ...written("error"),
+      key, day, "wanted_title from schedule_title.output", "wanted_text from schedule_text.output", ...own("close_as"),
+    ],
+    schedule_items: ["verdict from schedule_outcome.output", "item_json from schedule_json.output", key, ...own("close_as")],
+    schedule_summary: ["verdict from schedule_outcome.output", ...written("item"), ...written("error"), key, ...own("close_as")],
+    schedule_refused: ["reason from schedule_check.output"],
+  };
+  assert.deepEqual(Object.keys(nodes).filter(ofRoad).sort(), Object.keys(sources).sort());
+  for (const [id, expected] of Object.entries(sources)) {
+    assert.deepEqual(feeds(id), expected.sort(), id);
+    assert.deepEqual([...new Set(expected.map((f) => f.split(" ")[0]))].sort(), nodes[id].inputs.map((i) => i.title).sort(), `${id}: every input has a source`);
+  }
+  for (const [from, output] of [["schedule_outcome", "outcome"], ["schedule_items", "items"], ["schedule_summary", "summary"], ["schedule_refused", "summary"]]) {
+    assert.ok(fed(from, "output", "end", output), `${from} -> ${output}`);
+  }
+});
+
+// Breaks if this request could change an item that is there, or rest on what a model read.
+test("the schedule request has no model step and no change of an item", () => {
+  const road = Object.keys(nodes).filter((id) => id.startsWith("schedule_"));
+  assert.ok(road.length > 0);
+  assert.deepEqual(road.filter((id) => isModelStep(nodes[id])), []);
+  assert.deepEqual(road.map((id) => nodes[id].data?.tool).filter(Boolean).sort(), ["plane_work_item_close", "plane_work_item_create"]);
+});
+
+test("a schedule's work item is no task: it is not reported and does not count as an earlier set-up", () => {
+  for (const step of ["read_items", "report"]) {
+    assert.match(nodes[step].data.system, /Leave every item whose key starts with `<project_ref>\/schedule:` out of `items` too: it shows a schedule, not a task\./, step);
+  }
+  assert.match(nodes.plan_next.data.system, /an item whose key starts with `<project_ref>\/schedule:` shows a schedule and does not count here/);
 });

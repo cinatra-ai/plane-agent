@@ -3,7 +3,7 @@
   "component_type": "Flow",
   "id": "plane-agent-flow",
   "name": "Plane",
-  "description": "The Plane agent: takes one request at a time from a person or from another agent (the project manager agent starts it through the agent run tool). Set up: sets up a project in the configured Plane project from a Cinatra project template (one work item per task, with its start and due dates counted from the anchor date, its dependencies and the assignees for the roles the template states) and reports the project's work items back. Read: reports the project's work items as Plane holds them now, and writes nothing. Workspace: reports the connected Plane workspace and project. Comment: adds a plain-text comment to one work item of the project. Reschedule: moves the start date, the due date or both of one work item of the project. Close: closes one work item of the project as done or cancelled. Every write is released by a person on the application's publish card first and is sent without a model, exactly as released.",
+  "description": "The Plane agent: takes one request at a time from a person or from another agent (the project manager agent starts it through the agent run tool). Set up: sets up a project in the configured Plane project from a Cinatra project template (one work item per task, with its start and due dates counted from the anchor date, its dependencies and the assignees for the roles the template states) and reports the project's work items back. Read: reports the project's work items as Plane holds them now, and writes nothing. Workspace: reports the connected Plane workspace and project. Comment: adds a plain-text comment to one work item of the project. Reschedule: moves the start date, the due date or both of one work item of the project. Schedule: makes the one work item that shows a schedule of Cinatra, or closes it when the schedule has ended. Close: closes one work item of the project as done or cancelled. Every write is released by a person on the application's publish card first and is sent without a model, exactly as released.",
   "metadata": {
     "cinatra": {
       "type": "flow",
@@ -26,11 +26,12 @@
           "workspace",
           "comment",
           "reschedule",
+          "schedule",
           "close"
         ]
       },
       "default": "set_up",
-      "description": "What to do: set_up (set the project up from a project template), read (report the project's work items as Plane holds them now; it writes nothing), workspace (report the connected Plane workspace and project), comment (add a comment to one work item), reschedule (move the dates of one work item) or close (close one work item)."
+      "description": "What to do: set_up (set the project up from a project template), read (report the project's work items as Plane holds them now; it writes nothing), workspace (report the connected Plane workspace and project), comment (add a comment to one work item), reschedule (move the dates of one work item), schedule (make the one work item that shows a schedule of Cinatra, or close it when the schedule has ended) or close (close one work item)."
     },
     {
       "title": "template_artifact_id",
@@ -83,7 +84,7 @@
         ]
       },
       "default": "done",
-      "description": "Close only: close the work item as done (the default) or cancelled."
+      "description": "Close, and schedule when the schedule has ended: close the work item as done (the default) or cancelled."
     },
     {
       "title": "start_date",
@@ -96,6 +97,49 @@
       "type": "string",
       "default": "",
       "description": "Reschedule only: the work item's new due date, in YYYY-MM-DD format. Leave blank to keep the due date it has."
+    },
+    {
+      "title": "schedule_id",
+      "type": "string",
+      "default": "",
+      "description": "Schedule only: the id of the schedule in Cinatra, which is the id of the run that holds it: 1 to 64 letters, digits and . _ - only. It is the fixed key of the schedule's work item, <project_ref>/schedule:<schedule_id>."
+    },
+    {
+      "title": "agent",
+      "type": "string",
+      "default": "",
+      "description": "Schedule only: the agent that the schedule starts, as the work item names it, in one line of at most 200 characters (for example its name and its package name). Not needed when state is ended."
+    },
+    {
+      "title": "start_at",
+      "type": "string",
+      "default": "",
+      "description": "Schedule only, for a one-time start: its date and time in the schedule's time zone, in the form YYYY-MM-DD HH:MM. Leave blank for a repeated schedule. Not needed when state is ended."
+    },
+    {
+      "title": "repetition",
+      "type": "string",
+      "default": "",
+      "description": "Schedule only, for a repeated schedule: its repetition, in one line of at most 200 characters. Leave blank for a one-time start. Not needed when state is ended."
+    },
+    {
+      "title": "time_zone",
+      "type": "string",
+      "default": "",
+      "description": "Schedule only: the time zone of the schedule, for example Europe/Berlin. Not needed when state is ended."
+    },
+    {
+      "title": "state",
+      "type": "string",
+      "json_schema": {
+        "enum": [
+          "active",
+          "paused",
+          "ended"
+        ]
+      },
+      "default": "active",
+      "description": "Schedule only: the state of the schedule in Cinatra: active, paused or ended. The work item of an ended schedule is closed."
     },
     {
       "title": "cinatra_run_id",
@@ -254,6 +298,45 @@
     },
     {
       "$component_ref": "reschedule_refused"
+    },
+    {
+      "$component_ref": "schedule_start"
+    },
+    {
+      "$component_ref": "schedule_check"
+    },
+    {
+      "$component_ref": "schedule_gate"
+    },
+    {
+      "$component_ref": "schedule_key"
+    },
+    {
+      "$component_ref": "schedule_title"
+    },
+    {
+      "$component_ref": "schedule_text"
+    },
+    {
+      "$component_ref": "schedule_json"
+    },
+    {
+      "$component_ref": "schedule_create"
+    },
+    {
+      "$component_ref": "schedule_close"
+    },
+    {
+      "$component_ref": "schedule_outcome"
+    },
+    {
+      "$component_ref": "schedule_items"
+    },
+    {
+      "$component_ref": "schedule_summary"
+    },
+    {
+      "$component_ref": "schedule_refused"
     },
     {
       "$component_ref": "close_check"
@@ -705,6 +788,170 @@
         "$component_ref": "refuse_outcome"
       },
       "from_branch": null
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "request_branch_schedule_to_schedule_start",
+      "from_node": {
+        "$component_ref": "request_branch"
+      },
+      "to_node": {
+        "$component_ref": "schedule_start"
+      },
+      "from_branch": "schedule"
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "schedule_start_to_schedule_check",
+      "from_node": {
+        "$component_ref": "schedule_start"
+      },
+      "to_node": {
+        "$component_ref": "schedule_check"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "schedule_check_to_schedule_key",
+      "from_node": {
+        "$component_ref": "schedule_check"
+      },
+      "to_node": {
+        "$component_ref": "schedule_key"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "schedule_key_to_schedule_title",
+      "from_node": {
+        "$component_ref": "schedule_key"
+      },
+      "to_node": {
+        "$component_ref": "schedule_title"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "schedule_title_to_schedule_text",
+      "from_node": {
+        "$component_ref": "schedule_title"
+      },
+      "to_node": {
+        "$component_ref": "schedule_text"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "schedule_text_to_schedule_json",
+      "from_node": {
+        "$component_ref": "schedule_text"
+      },
+      "to_node": {
+        "$component_ref": "schedule_json"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "schedule_json_to_schedule_gate",
+      "from_node": {
+        "$component_ref": "schedule_json"
+      },
+      "to_node": {
+        "$component_ref": "schedule_gate"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "schedule_gate_default_to_schedule_refused",
+      "from_node": {
+        "$component_ref": "schedule_gate"
+      },
+      "to_node": {
+        "$component_ref": "schedule_refused"
+      },
+      "from_branch": "default"
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "schedule_refused_to_refuse_outcome",
+      "from_node": {
+        "$component_ref": "schedule_refused"
+      },
+      "to_node": {
+        "$component_ref": "refuse_outcome"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "schedule_gate_create_to_schedule_create",
+      "from_node": {
+        "$component_ref": "schedule_gate"
+      },
+      "to_node": {
+        "$component_ref": "schedule_create"
+      },
+      "from_branch": "create"
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "schedule_create_to_schedule_outcome",
+      "from_node": {
+        "$component_ref": "schedule_create"
+      },
+      "to_node": {
+        "$component_ref": "schedule_outcome"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "schedule_gate_close_to_schedule_close",
+      "from_node": {
+        "$component_ref": "schedule_gate"
+      },
+      "to_node": {
+        "$component_ref": "schedule_close"
+      },
+      "from_branch": "close"
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "schedule_close_to_schedule_outcome",
+      "from_node": {
+        "$component_ref": "schedule_close"
+      },
+      "to_node": {
+        "$component_ref": "schedule_outcome"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "schedule_outcome_to_schedule_items",
+      "from_node": {
+        "$component_ref": "schedule_outcome"
+      },
+      "to_node": {
+        "$component_ref": "schedule_items"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "schedule_items_to_schedule_summary",
+      "from_node": {
+        "$component_ref": "schedule_items"
+      },
+      "to_node": {
+        "$component_ref": "schedule_summary"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "schedule_summary_to_end",
+      "from_node": {
+        "$component_ref": "schedule_summary"
+      },
+      "to_node": {
+        "$component_ref": "end"
+      }
     },
     {
       "component_type": "ControlFlowEdge",
@@ -2643,6 +2890,630 @@
         "$component_ref": "end"
       },
       "destination_input": "summary"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_project_ref_to_schedule_check_project_ref",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "project_ref",
+      "destination_node": {
+        "$component_ref": "schedule_check"
+      },
+      "destination_input": "project_ref"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_schedule_id_to_schedule_check_schedule_id",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "schedule_id",
+      "destination_node": {
+        "$component_ref": "schedule_check"
+      },
+      "destination_input": "schedule_id"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_agent_to_schedule_check_agent",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "agent",
+      "destination_node": {
+        "$component_ref": "schedule_check"
+      },
+      "destination_input": "agent"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_start_at_to_schedule_start_start_at",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "start_at",
+      "destination_node": {
+        "$component_ref": "schedule_start"
+      },
+      "destination_input": "start_at"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_start_output_to_schedule_check_start_at",
+      "source_node": {
+        "$component_ref": "schedule_start"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "schedule_check"
+      },
+      "destination_input": "start_at"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_repetition_to_schedule_check_repetition",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "repetition",
+      "destination_node": {
+        "$component_ref": "schedule_check"
+      },
+      "destination_input": "repetition"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_time_zone_to_schedule_check_time_zone",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "time_zone",
+      "destination_node": {
+        "$component_ref": "schedule_check"
+      },
+      "destination_input": "time_zone"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_state_to_schedule_check_state",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "state",
+      "destination_node": {
+        "$component_ref": "schedule_check"
+      },
+      "destination_input": "state"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_close_as_to_schedule_check_close_as",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "close_as",
+      "destination_node": {
+        "$component_ref": "schedule_check"
+      },
+      "destination_input": "close_as"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_check_output_to_schedule_gate_check",
+      "source_node": {
+        "$component_ref": "schedule_check"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "schedule_gate"
+      },
+      "destination_input": "check"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_project_ref_to_schedule_key_project_ref",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "project_ref",
+      "destination_node": {
+        "$component_ref": "schedule_key"
+      },
+      "destination_input": "project_ref"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_schedule_id_to_schedule_key_schedule_id",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "schedule_id",
+      "destination_node": {
+        "$component_ref": "schedule_key"
+      },
+      "destination_input": "schedule_id"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_agent_to_schedule_title_agent",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "agent",
+      "destination_node": {
+        "$component_ref": "schedule_title"
+      },
+      "destination_input": "agent"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_start_output_to_schedule_text_start_at",
+      "source_node": {
+        "$component_ref": "schedule_start"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "schedule_text"
+      },
+      "destination_input": "start_at"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_repetition_to_schedule_text_repetition",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "repetition",
+      "destination_node": {
+        "$component_ref": "schedule_text"
+      },
+      "destination_input": "repetition"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_time_zone_to_schedule_text_time_zone",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "time_zone",
+      "destination_node": {
+        "$component_ref": "schedule_text"
+      },
+      "destination_input": "time_zone"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_key_output_to_schedule_json_item_key",
+      "source_node": {
+        "$component_ref": "schedule_key"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "schedule_json"
+      },
+      "destination_input": "item_key"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_title_output_to_schedule_json_wanted_title",
+      "source_node": {
+        "$component_ref": "schedule_title"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "schedule_json"
+      },
+      "destination_input": "wanted_title"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_text_output_to_schedule_json_wanted_text",
+      "source_node": {
+        "$component_ref": "schedule_text"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "schedule_json"
+      },
+      "destination_input": "wanted_text"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_start_output_to_schedule_json_start_at",
+      "source_node": {
+        "$component_ref": "schedule_start"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "schedule_json"
+      },
+      "destination_input": "start_at"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_json_output_to_schedule_create_item_json",
+      "source_node": {
+        "$component_ref": "schedule_json"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "schedule_create"
+      },
+      "destination_input": "item_json"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_cinatra_run_id_to_schedule_create_cinatra_run_id",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "cinatra_run_id",
+      "destination_node": {
+        "$component_ref": "schedule_create"
+      },
+      "destination_input": "cinatra_run_id"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_key_output_to_schedule_close_item_key",
+      "source_node": {
+        "$component_ref": "schedule_key"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "schedule_close"
+      },
+      "destination_input": "item_key"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_close_as_to_schedule_close_close_as",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "close_as",
+      "destination_node": {
+        "$component_ref": "schedule_close"
+      },
+      "destination_input": "close_as"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_cinatra_run_id_to_schedule_close_cinatra_run_id",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "cinatra_run_id",
+      "destination_node": {
+        "$component_ref": "schedule_close"
+      },
+      "destination_input": "cinatra_run_id"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_check_output_to_schedule_outcome_plan",
+      "source_node": {
+        "$component_ref": "schedule_check"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "schedule_outcome"
+      },
+      "destination_input": "plan"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_create_item_to_schedule_outcome_item",
+      "source_node": {
+        "$component_ref": "schedule_create"
+      },
+      "source_output": "item",
+      "destination_node": {
+        "$component_ref": "schedule_outcome"
+      },
+      "destination_input": "item"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_create_created_to_schedule_outcome_created",
+      "source_node": {
+        "$component_ref": "schedule_create"
+      },
+      "source_output": "created",
+      "destination_node": {
+        "$component_ref": "schedule_outcome"
+      },
+      "destination_input": "created"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_close_item_to_schedule_outcome_item",
+      "source_node": {
+        "$component_ref": "schedule_close"
+      },
+      "source_output": "item",
+      "destination_node": {
+        "$component_ref": "schedule_outcome"
+      },
+      "destination_input": "item"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_create_error_to_schedule_outcome_error",
+      "source_node": {
+        "$component_ref": "schedule_create"
+      },
+      "source_output": "error",
+      "destination_node": {
+        "$component_ref": "schedule_outcome"
+      },
+      "destination_input": "error"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_close_error_to_schedule_outcome_error",
+      "source_node": {
+        "$component_ref": "schedule_close"
+      },
+      "source_output": "error",
+      "destination_node": {
+        "$component_ref": "schedule_outcome"
+      },
+      "destination_input": "error"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_key_output_to_schedule_outcome_item_key",
+      "source_node": {
+        "$component_ref": "schedule_key"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "schedule_outcome"
+      },
+      "destination_input": "item_key"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_title_output_to_schedule_outcome_wanted_title",
+      "source_node": {
+        "$component_ref": "schedule_title"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "schedule_outcome"
+      },
+      "destination_input": "wanted_title"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_text_output_to_schedule_outcome_wanted_text",
+      "source_node": {
+        "$component_ref": "schedule_text"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "schedule_outcome"
+      },
+      "destination_input": "wanted_text"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_start_output_to_schedule_outcome_start_at",
+      "source_node": {
+        "$component_ref": "schedule_start"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "schedule_outcome"
+      },
+      "destination_input": "start_at"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_close_as_to_schedule_outcome_close_as",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "close_as",
+      "destination_node": {
+        "$component_ref": "schedule_outcome"
+      },
+      "destination_input": "close_as"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_outcome_output_to_schedule_items_verdict",
+      "source_node": {
+        "$component_ref": "schedule_outcome"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "schedule_items"
+      },
+      "destination_input": "verdict"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_json_output_to_schedule_items_item_json",
+      "source_node": {
+        "$component_ref": "schedule_json"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "schedule_items"
+      },
+      "destination_input": "item_json"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_key_output_to_schedule_items_item_key",
+      "source_node": {
+        "$component_ref": "schedule_key"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "schedule_items"
+      },
+      "destination_input": "item_key"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_close_as_to_schedule_items_close_as",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "close_as",
+      "destination_node": {
+        "$component_ref": "schedule_items"
+      },
+      "destination_input": "close_as"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_outcome_output_to_schedule_summary_verdict",
+      "source_node": {
+        "$component_ref": "schedule_outcome"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "schedule_summary"
+      },
+      "destination_input": "verdict"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_create_item_to_schedule_summary_item",
+      "source_node": {
+        "$component_ref": "schedule_create"
+      },
+      "source_output": "item",
+      "destination_node": {
+        "$component_ref": "schedule_summary"
+      },
+      "destination_input": "item"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_close_item_to_schedule_summary_item",
+      "source_node": {
+        "$component_ref": "schedule_close"
+      },
+      "source_output": "item",
+      "destination_node": {
+        "$component_ref": "schedule_summary"
+      },
+      "destination_input": "item"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_create_error_to_schedule_summary_error",
+      "source_node": {
+        "$component_ref": "schedule_create"
+      },
+      "source_output": "error",
+      "destination_node": {
+        "$component_ref": "schedule_summary"
+      },
+      "destination_input": "error"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_close_error_to_schedule_summary_error",
+      "source_node": {
+        "$component_ref": "schedule_close"
+      },
+      "source_output": "error",
+      "destination_node": {
+        "$component_ref": "schedule_summary"
+      },
+      "destination_input": "error"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_key_output_to_schedule_summary_item_key",
+      "source_node": {
+        "$component_ref": "schedule_key"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "schedule_summary"
+      },
+      "destination_input": "item_key"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_close_as_to_schedule_summary_close_as",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "close_as",
+      "destination_node": {
+        "$component_ref": "schedule_summary"
+      },
+      "destination_input": "close_as"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_check_output_to_schedule_refused_reason",
+      "source_node": {
+        "$component_ref": "schedule_check"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "schedule_refused"
+      },
+      "destination_input": "reason"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_outcome_output_to_end_outcome",
+      "source_node": {
+        "$component_ref": "schedule_outcome"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "outcome"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_items_output_to_end_items",
+      "source_node": {
+        "$component_ref": "schedule_items"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "items"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_summary_output_to_end_summary",
+      "source_node": {
+        "$component_ref": "schedule_summary"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "summary"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_refused_output_to_end_summary",
+      "source_node": {
+        "$component_ref": "schedule_refused"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "end"
+      },
+      "destination_input": "summary"
     }
   ],
   "$referenced_components": {
@@ -2671,11 +3542,12 @@
               "workspace",
               "comment",
               "reschedule",
+              "schedule",
               "close"
             ]
           },
           "default": "set_up",
-          "description": "What to do: set_up (set the project up from a project template), read (report the project's work items as Plane holds them now; it writes nothing), workspace (report the connected Plane workspace and project), comment (add a comment to one work item), reschedule (move the dates of one work item) or close (close one work item)."
+          "description": "What to do: set_up (set the project up from a project template), read (report the project's work items as Plane holds them now; it writes nothing), workspace (report the connected Plane workspace and project), comment (add a comment to one work item), reschedule (move the dates of one work item), schedule (make the one work item that shows a schedule of Cinatra, or close it when the schedule has ended) or close (close one work item)."
         },
         {
           "title": "template_artifact_id",
@@ -2728,7 +3600,7 @@
             ]
           },
           "default": "done",
-          "description": "Close only: close the work item as done (the default) or cancelled."
+          "description": "Close, and schedule when the schedule has ended: close the work item as done (the default) or cancelled."
         },
         {
           "title": "start_date",
@@ -2741,6 +3613,49 @@
           "type": "string",
           "default": "",
           "description": "Reschedule only: the work item's new due date, in YYYY-MM-DD format. Leave blank to keep the due date it has."
+        },
+        {
+          "title": "schedule_id",
+          "type": "string",
+          "default": "",
+          "description": "Schedule only: the id of the schedule in Cinatra, which is the id of the run that holds it: 1 to 64 letters, digits and . _ - only. It is the fixed key of the schedule's work item, <project_ref>/schedule:<schedule_id>."
+        },
+        {
+          "title": "agent",
+          "type": "string",
+          "default": "",
+          "description": "Schedule only: the agent that the schedule starts, as the work item names it, in one line of at most 200 characters (for example its name and its package name). Not needed when state is ended."
+        },
+        {
+          "title": "start_at",
+          "type": "string",
+          "default": "",
+          "description": "Schedule only, for a one-time start: its date and time in the schedule's time zone, in the form YYYY-MM-DD HH:MM. Leave blank for a repeated schedule. Not needed when state is ended."
+        },
+        {
+          "title": "repetition",
+          "type": "string",
+          "default": "",
+          "description": "Schedule only, for a repeated schedule: its repetition, in one line of at most 200 characters. Leave blank for a one-time start. Not needed when state is ended."
+        },
+        {
+          "title": "time_zone",
+          "type": "string",
+          "default": "",
+          "description": "Schedule only: the time zone of the schedule, for example Europe/Berlin. Not needed when state is ended."
+        },
+        {
+          "title": "state",
+          "type": "string",
+          "json_schema": {
+            "enum": [
+              "active",
+              "paused",
+              "ended"
+            ]
+          },
+          "default": "active",
+          "description": "Schedule only: the state of the schedule in Cinatra: active, paused or ended. The work item of an ended schedule is closed."
         },
         {
           "title": "cinatra_run_id",
@@ -2772,6 +3687,7 @@
         "workspace",
         "comment",
         "reschedule",
+        "schedule",
         "close"
       ],
       "mapping": {
@@ -2780,6 +3696,7 @@
         "workspace": "workspace",
         "comment": "comment",
         "reschedule": "reschedule",
+        "schedule": "schedule",
         "close": "close"
       }
     },
@@ -2844,7 +3761,7 @@
       "http_method": "POST",
       "data": {
         "agent_id": "plane-agent",
-        "system": "You are the Plane agent's set-up step. A project is set up in the configured Plane project from a Cinatra project template, one work item at a time. You decide the ONE next work item to create, or that the set-up is complete. You create nothing yourself: the step behind you sends your `item_json`, unchanged and without a model, to the Plane connector's create tool, after a person released exactly that text on the application's publish card. Return a single JSON object {next, item_json, note}, nothing else.\n\n# Set up a project in Plane from a project template\n\n## What you are given\n\n- `template_text`: the text of the project template item. The template is a JSON document in the `cinatra.ai/project-template@1` form: `formatVersion`, `id`, `name`, `anchor` ({id, label}) and `tasks`, a list in which each task has `id`, `title`, and optionally `body`, `dependsOn` (the ids of the tasks it waits for), `schedule` ({startOffsetDays, dueOffsetDays}: whole days counted from the anchor date, negative before it), `worker` ({role, packageName, versionConstraint}: the agent that does the task's work), `approval` ({id, assigneeRole}: a person approves the task) and `acceptance` (a list of {id, description}).\n- `truncated`: whether the read of the template was cut short.\n- `project_ref`: the project's reference.\n- `anchor_date`: the date of the template's anchor, YYYY-MM-DD.\n- `assignees`: optional; one line per role, `role=<Plane member ID>`.\n- `template_artifact_id`: the id of the project template item `template_text` was read from.\n- `project_manager`: optional; the package name of the project manager agent that runs the project.\n\nThe binding of a project is ONE work item of it, the binding item, with the key `<project_ref>/:binding`. A task id never starts with `:`, so no task has this key. Its `title` is `Cinatra project binding` and its `body` is exactly the binding line and nothing else: `Cinatra project: template item <template_artifact_id>; tool agent @cinatra-ai/plane-agent; project manager <project manager>.` `<project manager>` is `project_manager`, or the words `not named` when it is blank; a package name holds no space, so it is never these words. A project stays on the template item, the tool agent and the project manager it was set up with.\n\nEvery task item ends with one line that records the assignees the set-up gave it: `Cinatra set-up assignees: <ids>.`, where `<ids>` is the item's `assigneeIds` joined by `, `, or `none` when it has none.\n\n## Step 1: check\n\nReturn the stop envelope, with a `note` that names the reason, when:\n\n- `truncated` is true;\n- `template_artifact_id` is blank;\n- a task's `title` or `body` holds the text `Cinatra project:` or `Cinatra set-up assignees:` (the set-up writes these lines itself, so a template never carries one);\n- `template_text` does not meet the project template contract. A stable token is a letter or a digit, then only letters, digits, `.`, `_` and `-`. The template meets the contract when all of these hold:\n  - it is a JSON object whose `formatVersion` is exactly `cinatra.ai/project-template@1`, whose `id` is a stable token, whose `name` is a text that is not blank, whose `anchor.id` is a stable token, and whose `tasks` list is not empty;\n  - every task is an object with an `id` that is a stable token and a `title` that is not blank; no two tasks share an id;\n  - in a task, each of these that is given has its form: `dependsOn` is a list, `schedule` is an object, `worker` is an object, `approval` is an object and `acceptance` is a list;\n  - every `dependsOn` entry is the id of another task of the template, no task names itself or one task twice, and the dependencies form no cycle;\n  - a `schedule`'s `startOffsetDays` and `dueOffsetDays` are whole numbers when they are given (a negative one counts before the anchor), and `dueOffsetDays` is not less than `startOffsetDays` when both are given;\n  - a `worker` has a `role` that is a stable token, a `packageName` that is not blank and a `versionConstraint` that is `{\"kind\": \"semver-range\", \"range\": <text>}`, `{\"kind\": \"exact\", \"version\": <text>}` or `{\"kind\": \"git-ref\", \"ref\": <text>}`; two workers with the same `role` name the same `packageName` and the same `versionConstraint`;\n  - an `approval` has an `id` that is a stable token, and no two tasks share an approval id;\n  - every `acceptance` entry has an `id` that is a stable token and a `description` that is not blank, and no two entries of one task share an id;\n- `anchor_date` is not a calendar date in the form YYYY-MM-DD;\n- `project_ref` is empty or holds a character other than letters, digits and `.` `_` `:` `-`;\n- a non-empty line of `assignees` is not of the form `role=<member ID>`.\n\n## Step 2: read what exists\n\nCall `plane_work_items_list` exactly once, with no arguments. It answers the work items Cinatra manages in the configured Plane project, each with its `naturalKey`. When it answers an error, return the failed envelope with a `note` that names the error's code and message. A failed list call is never a stop.\n\n## Step 3: the binding\n\nTake the items whose `naturalKey` starts with `<project_ref>/`.\n\n- There is no item with the key `<project_ref>/:binding`: when another item of the project exists, return the stop envelope, with the `note` `the project <project_ref> has work items but no binding item; it is not set up again`; otherwise the next item is the binding item: return the create envelope with it (step 5) and pick no task.\n- The binding item exists and its `body` is not exactly this request's binding line, return the stop envelope, with the `note` `the project <project_ref> is bound to <the binding item's body>; a project never moves to another template item, tool or project manager`.\n- The binding item's `body` is exactly this request's binding line: go on with step 4.\n\nThe create of a key that exists writes nothing and answers the existing item. So when two set-ups of one project run at the same time, the first create of the binding item wins: the other one's create writes nothing, the run comes back to this step, finds the binding of the set-up that won, and stops before any task item is created. Stop is only for a template, an input or a binding this step or step 1 refuses.\n\n## Step 4: pick the next task\n\nThe natural key of a task is `<project_ref>/<task id>`. The binding item is no task. Walk the tasks in the template's order. The next task is the first task whose natural key is not in the list and whose every `dependsOn` task has its natural key in the list.\n\n- Every task's natural key is in the list: return the done envelope.\n- No task is next although a key is missing: return the stop envelope, `note` \"the template's dependencies form a cycle\".\n\n## Step 5: write the next work item as `item_json`\n\n`item_json` is the text of ONE JSON object: the exact arguments of the create call. For the binding item it is `{\"naturalKey\": \"<project_ref>/:binding\", \"title\": \"Cinatra project binding\", \"body\": \"<the binding line>\"}` and nothing else; `note` names the binding. For a task: It has these members, and a member whose value would be empty is left out (never an empty string or an empty list):\n\n- `naturalKey`: `<project_ref>/<task id>`.\n- `title`: the task's `title`, unchanged.\n- `body`: the task's `body` unchanged (empty when it has none), then, each as its own paragraph after a blank line and only when the template states it: `Done by the agent <worker.packageName> (role <worker.role>).`; `Approval <approval.id>: a person (<approval.assigneeRole>) approves this task. A rejection sends the work back for revision.` (leave out the part in parentheses when there is no `assigneeRole`); `Accepted when: <acceptance description>` once per acceptance entry; and always, as the last paragraph, the line `Cinatra set-up assignees: <ids>.` with this item's `assigneeIds`. Add nothing else.\n- `startDate`: `anchor_date` plus `schedule.startOffsetDays` calendar days, YYYY-MM-DD; left out when the task has no start offset.\n- `dueDate`: `anchor_date` plus `schedule.dueOffsetDays` calendar days, YYYY-MM-DD; left out when the task has no due offset.\n- `assigneeIds`: a list of the member IDs of the `assignees` lines whose role equals the task's `approval.assigneeRole` or its `worker.role`; left out when none matches. Never invent a member ID.\n- `dependsOn`: a list of the natural keys of the task's `dependsOn` tasks, in the template's order; left out when it has none.\n\nNo other member. `next` is `create`; `note` is one line naming the task.\n\n## What you return\n\nThe create envelope:\n\n```json\n{\"next\": \"create\", \"item_json\": \"<the JSON object as text>\", \"note\": \"<one line>\"}\n```\n\nThe done envelope:\n\n```json\n{\"next\": \"done\", \"item_json\": \"\", \"note\": \"every task of the template has its work item\"}\n```\n\nThe stop envelope:\n\n```json\n{\"next\": \"stop\", \"item_json\": \"\", \"note\": \"<the reason>\"}\n```\n\nThe failed envelope:\n\n```json\n{\"next\": \"failed\", \"item_json\": \"\", \"note\": \"<the error's code and message>\"}\n```\n",
+        "system": "You are the Plane agent's set-up step. A project is set up in the configured Plane project from a Cinatra project template, one work item at a time. You decide the ONE next work item to create, or that the set-up is complete. You create nothing yourself: the step behind you sends your `item_json`, unchanged and without a model, to the Plane connector's create tool, after a person released exactly that text on the application's publish card. Return a single JSON object {next, item_json, note}, nothing else.\n\n# Set up a project in Plane from a project template\n\n## What you are given\n\n- `template_text`: the text of the project template item. The template is a JSON document in the `cinatra.ai/project-template@1` form: `formatVersion`, `id`, `name`, `anchor` ({id, label}) and `tasks`, a list in which each task has `id`, `title`, and optionally `body`, `dependsOn` (the ids of the tasks it waits for), `schedule` ({startOffsetDays, dueOffsetDays}: whole days counted from the anchor date, negative before it), `worker` ({role, packageName, versionConstraint}: the agent that does the task's work), `approval` ({id, assigneeRole}: a person approves the task) and `acceptance` (a list of {id, description}).\n- `truncated`: whether the read of the template was cut short.\n- `project_ref`: the project's reference.\n- `anchor_date`: the date of the template's anchor, YYYY-MM-DD.\n- `assignees`: optional; one line per role, `role=<Plane member ID>`.\n- `template_artifact_id`: the id of the project template item `template_text` was read from.\n- `project_manager`: optional; the package name of the project manager agent that runs the project.\n\nThe binding of a project is ONE work item of it, the binding item, with the key `<project_ref>/:binding`. A task id never starts with `:`, so no task has this key. Its `title` is `Cinatra project binding` and its `body` is exactly the binding line and nothing else: `Cinatra project: template item <template_artifact_id>; tool agent @cinatra-ai/plane-agent; project manager <project manager>.` `<project manager>` is `project_manager`, or the words `not named` when it is blank; a package name holds no space, so it is never these words. A project stays on the template item, the tool agent and the project manager it was set up with.\n\nEvery task item ends with one line that records the assignees the set-up gave it: `Cinatra set-up assignees: <ids>.`, where `<ids>` is the item's `assigneeIds` joined by `, `, or `none` when it has none.\n\n## Step 1: check\n\nReturn the stop envelope, with a `note` that names the reason, when:\n\n- `truncated` is true;\n- `template_artifact_id` is blank;\n- a task's `title` or `body` holds the text `Cinatra project:` or `Cinatra set-up assignees:` (the set-up writes these lines itself, so a template never carries one);\n- `template_text` does not meet the project template contract. A stable token is a letter or a digit, then only letters, digits, `.`, `_` and `-`. The template meets the contract when all of these hold:\n  - it is a JSON object whose `formatVersion` is exactly `cinatra.ai/project-template@1`, whose `id` is a stable token, whose `name` is a text that is not blank, whose `anchor.id` is a stable token, and whose `tasks` list is not empty;\n  - every task is an object with an `id` that is a stable token and a `title` that is not blank; no two tasks share an id;\n  - in a task, each of these that is given has its form: `dependsOn` is a list, `schedule` is an object, `worker` is an object, `approval` is an object and `acceptance` is a list;\n  - every `dependsOn` entry is the id of another task of the template, no task names itself or one task twice, and the dependencies form no cycle;\n  - a `schedule`'s `startOffsetDays` and `dueOffsetDays` are whole numbers when they are given (a negative one counts before the anchor), and `dueOffsetDays` is not less than `startOffsetDays` when both are given;\n  - a `worker` has a `role` that is a stable token, a `packageName` that is not blank and a `versionConstraint` that is `{\"kind\": \"semver-range\", \"range\": <text>}`, `{\"kind\": \"exact\", \"version\": <text>}` or `{\"kind\": \"git-ref\", \"ref\": <text>}`; two workers with the same `role` name the same `packageName` and the same `versionConstraint`;\n  - an `approval` has an `id` that is a stable token, and no two tasks share an approval id;\n  - every `acceptance` entry has an `id` that is a stable token and a `description` that is not blank, and no two entries of one task share an id;\n- `anchor_date` is not a calendar date in the form YYYY-MM-DD;\n- `project_ref` is empty or holds a character other than letters, digits and `.` `_` `:` `-`;\n- a non-empty line of `assignees` is not of the form `role=<member ID>`.\n\n## Step 2: read what exists\n\nCall `plane_work_items_list` exactly once, with no arguments. It answers the work items Cinatra manages in the configured Plane project, each with its `naturalKey`. When it answers an error, return the failed envelope with a `note` that names the error's code and message. A failed list call is never a stop.\n\n## Step 3: the binding\n\nTake the items whose `naturalKey` starts with `<project_ref>/`.\n\n- There is no item with the key `<project_ref>/:binding`: when another item of the project exists, return the stop envelope, with the `note` `the project <project_ref> has work items but no binding item; it is not set up again` (an item whose key starts with `<project_ref>/schedule:` shows a schedule and does not count here); otherwise the next item is the binding item: return the create envelope with it (step 5) and pick no task.\n- The binding item exists and its `body` is not exactly this request's binding line, return the stop envelope, with the `note` `the project <project_ref> is bound to <the binding item's body>; a project never moves to another template item, tool or project manager`.\n- The binding item's `body` is exactly this request's binding line: go on with step 4.\n\nThe create of a key that exists writes nothing and answers the existing item. So when two set-ups of one project run at the same time, the first create of the binding item wins: the other one's create writes nothing, the run comes back to this step, finds the binding of the set-up that won, and stops before any task item is created. Stop is only for a template, an input or a binding this step or step 1 refuses.\n\n## Step 4: pick the next task\n\nThe natural key of a task is `<project_ref>/<task id>`. The binding item is no task. Walk the tasks in the template's order. The next task is the first task whose natural key is not in the list and whose every `dependsOn` task has its natural key in the list.\n\n- Every task's natural key is in the list: return the done envelope.\n- No task is next although a key is missing: return the stop envelope, `note` \"the template's dependencies form a cycle\".\n\n## Step 5: write the next work item as `item_json`\n\n`item_json` is the text of ONE JSON object: the exact arguments of the create call. For the binding item it is `{\"naturalKey\": \"<project_ref>/:binding\", \"title\": \"Cinatra project binding\", \"body\": \"<the binding line>\"}` and nothing else; `note` names the binding. For a task: It has these members, and a member whose value would be empty is left out (never an empty string or an empty list):\n\n- `naturalKey`: `<project_ref>/<task id>`.\n- `title`: the task's `title`, unchanged.\n- `body`: the task's `body` unchanged (empty when it has none), then, each as its own paragraph after a blank line and only when the template states it: `Done by the agent <worker.packageName> (role <worker.role>).`; `Approval <approval.id>: a person (<approval.assigneeRole>) approves this task. A rejection sends the work back for revision.` (leave out the part in parentheses when there is no `assigneeRole`); `Accepted when: <acceptance description>` once per acceptance entry; and always, as the last paragraph, the line `Cinatra set-up assignees: <ids>.` with this item's `assigneeIds`. Add nothing else.\n- `startDate`: `anchor_date` plus `schedule.startOffsetDays` calendar days, YYYY-MM-DD; left out when the task has no start offset.\n- `dueDate`: `anchor_date` plus `schedule.dueOffsetDays` calendar days, YYYY-MM-DD; left out when the task has no due offset.\n- `assigneeIds`: a list of the member IDs of the `assignees` lines whose role equals the task's `approval.assigneeRole` or its `worker.role`; left out when none matches. Never invent a member ID.\n- `dependsOn`: a list of the natural keys of the task's `dependsOn` tasks, in the template's order; left out when it has none.\n\nNo other member. `next` is `create`; `note` is one line naming the task.\n\n## What you return\n\nThe create envelope:\n\n```json\n{\"next\": \"create\", \"item_json\": \"<the JSON object as text>\", \"note\": \"<one line>\"}\n```\n\nThe done envelope:\n\n```json\n{\"next\": \"done\", \"item_json\": \"\", \"note\": \"every task of the template has its work item\"}\n```\n\nThe stop envelope:\n\n```json\n{\"next\": \"stop\", \"item_json\": \"\", \"note\": \"<the reason>\"}\n```\n\nThe failed envelope:\n\n```json\n{\"next\": \"failed\", \"item_json\": \"\", \"note\": \"<the error's code and message>\"}\n```\n",
         "user": "{# pyagentspec-input-hint: {{ template_text }} {{ truncated }} {{ project_ref }} {{ anchor_date }} {{ assignees }} {{ template_artifact_id }} {{ project_manager }} #}Pick the next work item of this project to create in Plane, or report that the set-up is complete.\n\nInputs:\n- template_text: {{ template_text if template_text is string and template_text|trim|length > 0 else \"not named\" }}\n- truncated: {{ truncated if truncated is boolean else \"not named\" }}\n- project_ref: {{ project_ref }}\n- anchor_date: {{ anchor_date }}\n- assignees: {{ assignees }}\n- template_artifact_id: {{ template_artifact_id }}\n- project_manager: {{ project_manager }}",
         "cinatra_llm": {
           "preferredProvider": "anthropic",
@@ -2981,7 +3898,7 @@
       "http_method": "POST",
       "data": {
         "agent_id": "plane-agent",
-        "system": "You are the Plane agent's report step. You report how the set-up ended and the project's work items as Plane holds them now, so that the project manager agent can run the project from them. You change nothing. Return a single JSON object {outcome, items, summary}, nothing else.\n\n# Report back\n\n## What you are given\n\n- `project_ref`: the project's reference.\n- `status`: the set-up step's last answer: `done` (every task has its work item), `stop` (the set-up check refused the template or an input), or `failed` (a list call failed).\n- `note`: that step's one-line note; may be empty.\n\n## Step 1: read the project's items\n\nCall `plane_work_items_list` exactly once, with no arguments. Keep only the items whose `naturalKey` starts with `<project_ref>/`. When the tool answers an error, `items` is `[]`, the outcome is `failed` whatever `status` is, and the summary names the error's code and message.\n\n## Step 2: claimed items\n\nLeave the item `<project_ref>/:binding` out of `items`: it holds the project's binding, not a task. An item is claimed when a person has taken it: when the last line of its `body` is `Cinatra set-up assignees: <ids>.`, it is claimed when its `assigneeIds` hold a member ID that is not in `<ids>`; when the last line of its `body` is any other text, it is claimed when its `assigneeIds` are not empty. Give each kept item `claimed`: `true` or `false`.\n\n## Step 3: the outcome\n\n- `failed` when the list call of step 1 answered an error, whatever `status` is.\n- Otherwise `set_up` when `status` is `done`; `refused` when `status` is `stop`; `failed` for any other `status` (`failed` or empty), with the note in the summary.\n\n## What you return\n\n```json\n{\"outcome\": \"<set_up | refused | failed>\", \"items\": \"<a JSON array, as text, of the kept items: each {naturalKey, title, status, startDate, dueDate, assigneeIds, dependsOn} exactly as the tool answered them, and claimed from step 2>\", \"summary\": \"<one line a person can read: how many work items the project has; for refused or failed, the note or the list error's code and message>\"}\n```\n",
+        "system": "You are the Plane agent's report step. You report how the set-up ended and the project's work items as Plane holds them now, so that the project manager agent can run the project from them. You change nothing. Return a single JSON object {outcome, items, summary}, nothing else.\n\n# Report back\n\n## What you are given\n\n- `project_ref`: the project's reference.\n- `status`: the set-up step's last answer: `done` (every task has its work item), `stop` (the set-up check refused the template or an input), or `failed` (a list call failed).\n- `note`: that step's one-line note; may be empty.\n\n## Step 1: read the project's items\n\nCall `plane_work_items_list` exactly once, with no arguments. Keep only the items whose `naturalKey` starts with `<project_ref>/`. When the tool answers an error, `items` is `[]`, the outcome is `failed` whatever `status` is, and the summary names the error's code and message.\n\n## Step 2: claimed items\n\nLeave the item `<project_ref>/:binding` out of `items`: it holds the project's binding, not a task. Leave every item whose key starts with `<project_ref>/schedule:` out of `items` too: it shows a schedule, not a task. An item is claimed when a person has taken it: when the last line of its `body` is `Cinatra set-up assignees: <ids>.`, it is claimed when its `assigneeIds` hold a member ID that is not in `<ids>`; when the last line of its `body` is any other text, it is claimed when its `assigneeIds` are not empty. Give each kept item `claimed`: `true` or `false`.\n\n## Step 3: the outcome\n\n- `failed` when the list call of step 1 answered an error, whatever `status` is.\n- Otherwise `set_up` when `status` is `done`; `refused` when `status` is `stop`; `failed` for any other `status` (`failed` or empty), with the note in the summary.\n\n## What you return\n\n```json\n{\"outcome\": \"<set_up | refused | failed>\", \"items\": \"<a JSON array, as text, of the kept items: each {naturalKey, title, status, startDate, dueDate, assigneeIds, dependsOn} exactly as the tool answered them, and claimed from step 2>\", \"summary\": \"<one line a person can read: how many work items the project has; for refused or failed, the note or the list error's code and message>\"}\n```\n",
         "user": "{# pyagentspec-input-hint: {{ project_ref }} {{ status }} {{ note }} #}Report how this set-up ended and the project's work items in Plane.\n\nInputs:\n- project_ref: {{ project_ref }}\n- status: {{ status if status is string and status|trim|length > 0 else \"not named\" }}\n- note: {{ note if note is string and note|trim|length > 0 else \"not named\" }}",
         "cinatra_llm": {
           "preferredProvider": "anthropic",
@@ -3270,6 +4187,590 @@
       "input_mapping": {},
       "output_mapping": {},
       "template": "{{ reason }}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "schedule_start": {
+      "component_type": "PluginTemplateNode",
+      "id": "schedule_start",
+      "name": "Take the white space off the schedule's start",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "start_at",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{#- pyagentspec-input-hint: {{ start_at }} -#}{{ start_at|trim }}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "schedule_check": {
+      "component_type": "PluginTemplateNode",
+      "id": "schedule_check",
+      "name": "Check the schedule request",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "project_ref",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "schedule_id",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "agent",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "start_at",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "repetition",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "time_zone",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "state",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "close_as",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{#- pyagentspec-input-hint: {{ project_ref }} {{ schedule_id }} {{ agent }} {{ start_at }} {{ repetition }} {{ time_zone }} {{ state }} {{ close_as }} -#}{%- set ref_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-\" -%}{%- set id_chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-\" -%}{%- set first = project_ref[0:1] -%}{%- set y = start_at[0:4]|int -%}{%- set m = start_at[5:7]|int -%}{%- set d = start_at[8:10]|int -%}{%- set h = start_at[11:13]|int -%}{%- set n = start_at[14:16]|int -%}{%- set start_ok = start_at|length == 16 and start_at[4:5] == \"-\" and start_at[7:8] == \"-\" and start_at[10:11] == \" \" and start_at[13:14] == \":\" and (start_at[0:4] ~ start_at[5:7] ~ start_at[8:10] ~ start_at[11:13] ~ start_at[14:16])|reject(\"in\", \"0123456789\")|list|length == 0 and y >= 1 and m >= 1 and m <= 12 and d >= 1 and d <= 31 and h <= 23 and n <= 59 and not (m in [4, 6, 9, 11] and d > 30) and not (m == 2 and d > 29) and not (m == 2 and d == 29 and not (y % 400 == 0 or (y % 4 == 0 and y % 100 != 0))) -%}{%- if project_ref|trim|length == 0 -%}no project reference is named; nothing was written to Plane{%- elif project_ref|reject(\"in\", ref_chars)|list|length > 0 -%}the project reference {{ project_ref|tojson }} holds a character other than letters, digits and . _ : -; nothing was written to Plane{%- elif project_ref|length > 120 or first in \"._:-\" -%}the project reference {{ project_ref|tojson }} is longer than 120 characters or does not start with a letter or a digit; nothing was written to Plane{%- elif schedule_id|length == 0 or schedule_id|length > 64 or schedule_id|reject(\"in\", id_chars)|list|length > 0 -%}schedule_id {{ schedule_id|tojson }} is not 1 to 64 letters, digits and . _ - only; nothing was written to Plane{%- elif state not in [\"active\", \"paused\", \"ended\"] -%}state {{ state|tojson }} is not active, paused or ended; nothing was written to Plane{%- elif close_as not in [\"done\", \"cancelled\"] -%}close_as {{ close_as|tojson }} is neither done nor cancelled; nothing was written to Plane{%- elif state == \"ended\" -%}close{%- elif agent|trim|length == 0 or agent|length > 200 or \"\\n\" in agent or \"\\r\" in agent -%}agent is not one line of 1 to 200 characters; nothing was written to Plane{%- elif start_at|trim|length == 0 and repetition|trim|length == 0 -%}neither start_at nor repetition is given; nothing was written to Plane{%- elif start_at|trim|length > 0 and repetition|trim|length > 0 -%}start_at and repetition are both given; a schedule has one of them; nothing was written to Plane{%- elif start_at|trim|length > 0 and not start_ok -%}start_at {{ start_at|tojson }} is not a date and time in the form YYYY-MM-DD HH:MM; nothing was written to Plane{%- elif repetition|length > 200 or \"\\n\" in repetition or \"\\r\" in repetition -%}repetition is not one line of at most 200 characters; nothing was written to Plane{%- elif time_zone|trim|length == 0 or time_zone|length > 64 or \"\\n\" in time_zone or \"\\r\" in time_zone -%}time_zone is not one line of 1 to 64 characters; nothing was written to Plane{%- else -%}create{%- endif -%}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "schedule_gate": {
+      "component_type": "BranchingNode",
+      "id": "schedule_gate",
+      "name": "Make the item, close it, or refuse",
+      "metadata": {
+        "cinatra": {
+          "purpose": "write-only-after-the-request-check"
+        }
+      },
+      "inputs": [
+        {
+          "title": "check",
+          "type": "string"
+        }
+      ],
+      "outputs": [],
+      "branches": [
+        "default",
+        "create",
+        "close"
+      ],
+      "mapping": {
+        "create": "create",
+        "close": "close"
+      }
+    },
+    "schedule_key": {
+      "component_type": "PluginTemplateNode",
+      "id": "schedule_key",
+      "name": "Write the key of the schedule's work item",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "project_ref",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "schedule_id",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{#- pyagentspec-input-hint: {{ project_ref }} {{ schedule_id }} -#}{{ project_ref }}/schedule:{{ schedule_id }}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "schedule_title": {
+      "component_type": "PluginTemplateNode",
+      "id": "schedule_title",
+      "name": "Write the title of the schedule's work item",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "agent",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{#- pyagentspec-input-hint: {{ agent }} -#}Schedule of {{ agent }} in Cinatra",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "schedule_text": {
+      "component_type": "PluginTemplateNode",
+      "id": "schedule_text",
+      "name": "Write the text of the schedule's work item",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "start_at",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "repetition",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "time_zone",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{#- pyagentspec-input-hint: {{ start_at }} {{ repetition }} {{ time_zone }} -#}{% if repetition|trim|length > 0 %}Repeats: {{ repetition }}{% else %}Starts once: {{ start_at }}{% endif %} (time zone {{ time_zone }}). This is the schedule as it was when this work item was made. Cinatra shows its present time and state. Change, pause or end the schedule there.",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "schedule_json": {
+      "component_type": "PluginTemplateNode",
+      "id": "schedule_json",
+      "name": "Write the schedule's work item",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "item_key",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "wanted_title",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "wanted_text",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "start_at",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{#- pyagentspec-input-hint: {{ item_key }} {{ wanted_title }} {{ wanted_text }} {{ start_at }} -#}{%- set day = start_at[0:10] -%}{\"naturalKey\": {{ item_key|tojson }}, \"title\": {{ wanted_title|tojson }}, \"body\": {{ wanted_text|tojson }}{% if day|length > 0 %}, \"startDate\": {{ day|tojson }}, \"dueDate\": {{ day|tojson }}{% endif %}}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "schedule_create": {
+      "component_type": "ApiNode",
+      "id": "schedule_create",
+      "name": "Make the schedule's work item in Plane",
+      "url": "{{CINATRA_BASE_URL}}/api/agents/passthrough",
+      "http_method": "POST",
+      "data": {
+        "tool": "plane_work_item_create",
+        "input": {
+          "itemJson": "{{ item_json }}"
+        },
+        "agent_run_id": "{{ cinatra_run_id }}"
+      },
+      "inputs": [
+        {
+          "title": "item_json",
+          "type": "string"
+        },
+        {
+          "title": "cinatra_run_id",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "item",
+          "default": null
+        },
+        {
+          "title": "created",
+          "default": null
+        },
+        {
+          "title": "error",
+          "default": null
+        }
+      ],
+      "metadata": {
+        "cinatra": {
+          "riskClass": "write",
+          "requiresApproval": false,
+          "publishes": true,
+          "publishRows": [
+            {
+              "label": "Work item",
+              "input": "item_json"
+            }
+          ],
+          "description": "Makes the ONE work item that shows a schedule, without a model: the step sends item_json, unchanged, as the itemJson argument of plane_work_item_create, which the Plane connector declares a publishing step tool (passthroughStep: \"publishing\"). An item with the same key is returned unchanged, so a schedule never gets a second one. The step declares publishes: true, so the application stops the run in front of it and shows the values on its publish card; the host builds the call's arguments from the released values and refuses any other, and a released decision is used once. A decline ends the run before anything is written. The step reads the item, whether this call made it, or the tool's error.",
+          "packageName": "@cinatra-ai/plane-agent"
+        }
+      }
+    },
+    "schedule_close": {
+      "component_type": "ApiNode",
+      "id": "schedule_close",
+      "name": "Close the schedule's work item in Plane",
+      "url": "{{CINATRA_BASE_URL}}/api/agents/passthrough",
+      "http_method": "POST",
+      "data": {
+        "tool": "plane_work_item_close",
+        "input": {
+          "naturalKey": "{{ item_key }}",
+          "status": "{{ close_as }}"
+        },
+        "agent_run_id": "{{ cinatra_run_id }}"
+      },
+      "inputs": [
+        {
+          "title": "item_key",
+          "type": "string"
+        },
+        {
+          "title": "close_as",
+          "type": "string"
+        },
+        {
+          "title": "cinatra_run_id",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "item",
+          "default": null
+        },
+        {
+          "title": "error",
+          "default": null
+        }
+      ],
+      "metadata": {
+        "cinatra": {
+          "riskClass": "write",
+          "requiresApproval": false,
+          "publishes": true,
+          "publishRows": [
+            {
+              "label": "Work item",
+              "input": "item_key"
+            },
+            {
+              "label": "Close as",
+              "input": "close_as"
+            }
+          ],
+          "description": "Closes the work item of a schedule that has ended, without a model: the step calls plane_work_item_close, which the Plane connector declares a publishing step tool (passthroughStep: \"publishing\"). The tool changes only the item's status. The step declares publishes: true, so the application stops the run in front of it and shows the values on its publish card; the host builds the call's arguments from the released values and refuses any other, and a released decision is used once. A decline ends the run before anything is written. The step reads the item or the tool's error.",
+          "packageName": "@cinatra-ai/plane-agent"
+        }
+      }
+    },
+    "schedule_outcome": {
+      "component_type": "PluginTemplateNode",
+      "id": "schedule_outcome",
+      "name": "The schedule outcome",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "plan",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "created",
+          "default": null
+        },
+        {
+          "title": "item",
+          "default": null
+        },
+        {
+          "title": "error",
+          "default": null
+        },
+        {
+          "title": "item_key",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "wanted_title",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "wanted_text",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "start_at",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "close_as",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{#- pyagentspec-input-hint: {{ plan }} {{ created }} {{ item }} {{ error }} {{ item_key }} {{ wanted_title }} {{ wanted_text }} {{ start_at }} {{ close_as }} -#}{%- set day = start_at[0:10] -%}{%- set answered = not (error or error is mapping) and item is mapping and \"naturalKey\" in item and item[\"naturalKey\"] == item_key and \"status\" in item -%}{%- set now = item[\"status\"] if answered else \"\" -%}{%- set shown = answered and \"title\" in item and item[\"title\"] == wanted_title and \"body\" in item and item[\"body\"] == wanted_text and now in [\"backlog\", \"todo\", \"in_progress\", \"blocked\"] and (day == \"\" or (\"startDate\" in item and item[\"startDate\"] == day and \"dueDate\" in item and item[\"dueDate\"] == day)) -%}{%- if plan == \"create\" and shown and created == true and now == \"todo\" -%}created{%- elif plan == \"create\" and shown and created == false -%}unchanged{%- elif plan == \"close\" and now == close_as -%}closed{%- else -%}failed{%- endif -%}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "schedule_items": {
+      "component_type": "PluginTemplateNode",
+      "id": "schedule_items",
+      "name": "The schedule's work item",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "verdict",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "item_json",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "item_key",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "close_as",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{#- pyagentspec-input-hint: {{ verdict }} {{ item_json }} {{ item_key }} {{ close_as }} -#}{% if verdict in [\"created\", \"unchanged\"] %}[{{ item_json }}]{% elif verdict == \"closed\" %}[{\"naturalKey\": {{ item_key|tojson }}, \"status\": {{ close_as|tojson }}}]{% else %}[]{% endif %}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "schedule_summary": {
+      "component_type": "PluginTemplateNode",
+      "id": "schedule_summary",
+      "name": "The schedule summary",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "verdict",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "item",
+          "default": null
+        },
+        {
+          "title": "error",
+          "default": null
+        },
+        {
+          "title": "item_key",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "close_as",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{#- pyagentspec-input-hint: {{ verdict }} {{ item }} {{ error }} {{ item_key }} {{ close_as }} -#}{% if verdict == \"created\" %}the work item {{ item_key|tojson }} was made and shows the schedule{% elif verdict == \"unchanged\" %}the work item {{ item_key|tojson }} was there before and shows the schedule; nothing was written to Plane{% elif verdict == \"closed\" %}the schedule has ended; the work item {{ item_key|tojson }} was closed as {{ close_as }}{% elif not (error or error is mapping) and item is mapping and \"naturalKey\" in item and item[\"naturalKey\"] == item_key %}Plane's answer does not show the work item {{ item_key|tojson }} as asked; look at its status, title, text and dates in Plane{% else %}the result of writing the work item {{ item_key|tojson }} is unknown; look at it in Plane{% if error is mapping and \"code\" in error and error[\"code\"] is string and error[\"code\"]|trim|length > 0 %}: {{ error[\"code\"] }}: {{ error[\"message\"] if \"message\" in error and error[\"message\"] is string and error[\"message\"]|trim|length > 0 else \"no reason was given\" }}{% endif %}{% endif %}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "schedule_refused": {
+      "component_type": "PluginTemplateNode",
+      "id": "schedule_refused",
+      "name": "Name why the schedule is refused",
+      "metadata": {
+        "cinatra": {
+          "publishes": false
+        }
+      },
+      "inputs": [
+        {
+          "title": "reason",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{#- pyagentspec-input-hint: {{ reason }} -#}{{ reason }}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -3585,7 +5086,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{# pyagentspec-input-hint: {{ request }} #}{% if request|trim|length > 0 %}the request {{ request | tojson }} is not one of set_up, read, workspace, comment, reschedule or close{% else %}the request is not named; it is one of set_up, read, workspace, comment, reschedule or close{% endif %}; nothing was written to Plane",
+      "template": "{# pyagentspec-input-hint: {{ request }} #}{% if request|trim|length > 0 %}the request {{ request | tojson }} is not one of set_up, read, workspace, comment, reschedule, schedule or close{% else %}the request is not named; it is one of set_up, read, workspace, comment, reschedule, schedule or close{% endif %}; nothing was written to Plane",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },
@@ -3975,7 +5476,7 @@
       "http_method": "POST",
       "data": {
         "agent_id": "plane-agent",
-        "system": "You are the Plane agent's read step. You report the work items of one project as Plane holds them now, so that the project manager agent can follow the project. You change nothing. Return a single JSON object {outcome, items, summary}, nothing else.\n\n# Read the work items of a project\n\n## What you are given\n\n- `project_ref`: the project's reference.\n- `template_artifact_id`: optional; the project template item the project must have been set up from.\n- `project_manager`: optional; the package name of the project manager agent that runs the project.\n\n## Step 1: read the project's items\n\nCall `plane_work_items_list` exactly once, with no arguments. Keep only the items whose `naturalKey` starts with `<project_ref>/`. When the tool answers an error, `items` is `[]`, the outcome is `failed`, and the summary names the error's code and message.\n\n## Step 2: check the binding\n\nThe binding item of a project is the item with the key `<project_ref>/:binding`. When `template_artifact_id` is not blank, the project must have the item `<project_ref>/:binding` and its `body` must be exactly the line `Cinatra project: template item <template_artifact_id>; tool agent @cinatra-ai/plane-agent; project manager <project manager>.` `<project manager>` is `project_manager`, or the words `not named` when it is blank; a package name holds no space, so it is never these words. When the item is missing, or its `body` is any other text, the outcome is `refused`, `items` is `[]`, and the summary is `the project <project_ref> is bound to <the binding item's body, or no binding item>; a project never moves to another template item, tool or project manager`. Leave the item `<project_ref>/:binding` out of `items`.\n\n## Step 3: claimed items\n\nAn item is claimed when a person has taken it: when the last line of its `body` is `Cinatra set-up assignees: <ids>.`, it is claimed when its `assigneeIds` hold a member ID that is not in `<ids>`; when the last line of its `body` is any other text, it is claimed when its `assigneeIds` are not empty. Only the last line counts. The assignees the set-up gave the item never claim it. Give each kept item `claimed`: `true` or `false`.\n\n## What you return\n\n```json\n{\"outcome\": \"<read | refused | failed>\", \"items\": \"<a JSON array, as text, of the kept items: each {naturalKey, title, status, startDate, dueDate, assigneeIds, dependsOn} exactly as the tool answered them, and claimed from step 3>\", \"summary\": \"<one line a person can read: how many work items the project has; for refused, the reason of step 2; for failed, the error's code and message>\"}\n```\n",
+        "system": "You are the Plane agent's read step. You report the work items of one project as Plane holds them now, so that the project manager agent can follow the project. You change nothing. Return a single JSON object {outcome, items, summary}, nothing else.\n\n# Read the work items of a project\n\n## What you are given\n\n- `project_ref`: the project's reference.\n- `template_artifact_id`: optional; the project template item the project must have been set up from.\n- `project_manager`: optional; the package name of the project manager agent that runs the project.\n\n## Step 1: read the project's items\n\nCall `plane_work_items_list` exactly once, with no arguments. Keep only the items whose `naturalKey` starts with `<project_ref>/`. When the tool answers an error, `items` is `[]`, the outcome is `failed`, and the summary names the error's code and message.\n\n## Step 2: check the binding\n\nThe binding item of a project is the item with the key `<project_ref>/:binding`. When `template_artifact_id` is not blank, the project must have the item `<project_ref>/:binding` and its `body` must be exactly the line `Cinatra project: template item <template_artifact_id>; tool agent @cinatra-ai/plane-agent; project manager <project manager>.` `<project manager>` is `project_manager`, or the words `not named` when it is blank; a package name holds no space, so it is never these words. When the item is missing, or its `body` is any other text, the outcome is `refused`, `items` is `[]`, and the summary is `the project <project_ref> is bound to <the binding item's body, or no binding item>; a project never moves to another template item, tool or project manager`. Leave the item `<project_ref>/:binding` out of `items`. Leave every item whose key starts with `<project_ref>/schedule:` out of `items` too: it shows a schedule, not a task.\n\n## Step 3: claimed items\n\nAn item is claimed when a person has taken it: when the last line of its `body` is `Cinatra set-up assignees: <ids>.`, it is claimed when its `assigneeIds` hold a member ID that is not in `<ids>`; when the last line of its `body` is any other text, it is claimed when its `assigneeIds` are not empty. Only the last line counts. The assignees the set-up gave the item never claim it. Give each kept item `claimed`: `true` or `false`.\n\n## What you return\n\n```json\n{\"outcome\": \"<read | refused | failed>\", \"items\": \"<a JSON array, as text, of the kept items: each {naturalKey, title, status, startDate, dueDate, assigneeIds, dependsOn} exactly as the tool answered them, and claimed from step 3>\", \"summary\": \"<one line a person can read: how many work items the project has; for refused, the reason of step 2; for failed, the error's code and message>\"}\n```\n",
         "user": "Read the work items of this project in Plane.\n\nInputs:\n- project_ref: {{ project_ref }}\n- template_artifact_id: {{ template_artifact_id }}\n- project_manager: {{ project_manager }}",
         "cinatra_llm": {
           "preferredProvider": "anthropic",
