@@ -33,11 +33,16 @@ function reachableFrom(first) {
 // template text computes. This evaluates the constructs these templates use
 // (set, for, if/elif/else, inline if, `|length`, `|tojson`, `|int` on a slice,
 // `|reject("in", x)|list|length`, `~`, `not`, `and`, `or`, `in`, `not in`,
-// `|trim`, `is mapping`, `is string`, `is boolean`) and fails on any other filter or test.
+// `|trim`, `is mapping`, `is string`, `is boolean`, `is not none`) and fails on any other filter or test.
 const isIn = (needle, hay) => (Array.isArray(hay) || typeof hay === "string" ? hay.includes(needle) : Object.hasOwn(hay, needle));
 const isMapping = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const isString = (value) => typeof value === "string";
 const isBoolean = (value) => typeof value === "boolean";
+const isNotNone = (value) => value !== null && value !== undefined;
+// In the runtime an empty mapping or list does not count as true.
+const isTrue = (value) => (value !== null && typeof value === "object" ? Object.keys(value).length > 0 : Boolean(value));
+// In the runtime the number 1 equals true and the number 0 equals false.
+const equalsBoolean = (value, wanted) => value === wanted || value === Number(wanted);
 
 function renderTemplate(source, vars) {
   const tokens = [];
@@ -65,13 +70,16 @@ function renderTemplate(source, vars) {
     if (inline) return `((${toJs(inline[2])}) ? (${toJs(inline[1])}) : (${toJs(inline[3])}))`;
     js = js.replace(/(\([^()]*\)|\w+)\|reject\("in", (\w+|"[^"]*")\)\|list\|length/g, "[...$1].filter((c) => !$2.includes(c)).length");
     js = js.replace(/\[(\w+)\]\|tojson/g, "JSON.stringify([$1])");
-    js = js.replace(/(\w+(?:\["\w+"\])?)\|trim\|length/g, "$1.trim().length");
+    js = js.replace(/(\w+(?:\["\w+"\])?)\|trim\|length/g, "$1.trim().length").replace(/(\w+)\|trim\b/g, "$1.trim()");
     js = js.replace(/(\w+(?:\["\w+"\])?) is string\b/g, "isString($1)").replace(/(\w+) is boolean\b/g, "isBoolean($1)");
     js = js.replace(/([\w.]+)\|length/g, "$1.length").replace(/([\w.]+)\|tojson/g, "JSON.stringify($1)");
     js = js.replace(/([\w.]+)\[([\w.]*):([\w.]*)\]/g, (_, name, a, b) => `${name}.slice(${a || 0}${b ? `, ${b}` : ""})`);
     js = js.replace(/([\w.]+\.slice\([^()]*\))\|int/g, "(Number($1) || 0)");
     js = js.replace(/("[^"]*"|\w+)\s+(not\s+)?in\s+(\[[^\]]*\]|"[^"]*"|\w+)/g, (_, needle, negated, hay) => `${negated ? "!" : ""}isIn(${needle}, ${hay})`);
     js = js.replace(/(\w+)\s+is mapping\b/g, "isMapping($1)");
+    js = js.replace(/([\w.]+(?:\["\w+"\])?) is not none\b/g, "isNotNone($1)");
+    js = js.replace(/([\w.]+(?:\["\w+"\])?) == (true|false)\b/g, "equalsBoolean($1, $2)");
+    js = js.replace(/\bnot \((\w+)(?=\)| or )/g, "not (isTrue($1)");
     // operators, outside the string literals only
     js = js.split(/("(?:[^"\\]|\\.)*")/).map((part, index) => (index % 2 === 1 ? part : part
       .replace(/\bnot\s+/g, "!").replace(/\band\b/g, "&&").replace(/\bor\b/g, "||")
@@ -79,7 +87,7 @@ function renderTemplate(source, vars) {
     if (/(?<!\|)\|(?!\|)/.test(js.replace(/"(?:[^"\\]|\\.)*"/g, '""'))) throw new Error(`unsupported template construct: ${expr}`);
     return js;
   };
-  const scope = { isIn, isMapping, isString, isBoolean, ...vars };
+  const scope = { isIn, isMapping, isString, isBoolean, isNotNone, isTrue, equalsBoolean, none: null, ...vars };
   const evaluate = (expr) => new Function("scope", `with (scope) { return (${toJs(expr)}); }`)(scope);
   let out = "";
   // run the token list, with if/for blocks handled by recursion over matching tags
@@ -152,7 +160,7 @@ function routeOf(projectRef) {
 
 test("read is a request of the flow, at the start and in the flow's inputs", () => {
   for (const input of [flow.inputs.find((i) => i.title === "request"), start.inputs.find((i) => i.title === "request")]) {
-    assert.deepEqual(input.json_schema.enum, ["set_up", "read", "workspace", "comment", "reschedule", "close"]);
+    assert.deepEqual(input.json_schema.enum, ["set_up", "read", "workspace", "comment", "reschedule", "schedule", "close"]);
     assert.equal(input.default, "set_up");
     assert.match(input.description, /read \(/);
   }
@@ -160,8 +168,8 @@ test("read is a request of the flow, at the start and in the flow's inputs", () 
 
 test("the request branch takes the read road, and only a request that is named", () => {
   const branch = nodes.request_branch;
-  assert.deepEqual(branch.branches, ["default", "set_up", "read", "workspace", "comment", "reschedule", "close"]);
-  assert.deepEqual(branch.mapping, { set_up: "set_up", read: "read", workspace: "workspace", comment: "comment", reschedule: "reschedule", close: "close" });
+  assert.deepEqual(branch.branches, ["default", "set_up", "read", "workspace", "comment", "reschedule", "schedule", "close"]);
+  assert.deepEqual(branch.mapping, { set_up: "set_up", read: "read", workspace: "workspace", comment: "comment", reschedule: "reschedule", schedule: "schedule", close: "close" });
   assert.deepEqual(toStep("request_branch", "read"), ["read_check"]);
 });
 
@@ -272,7 +280,7 @@ test("a refused read answers the outcome refused, with the reason as its summary
     (e) => e.source_node.$component_ref === "read_check" && e.source_output === "output"
       && e.destination_node.$component_ref === "read_refused" && e.destination_input === "reason",
   ), "the check's answer is the reason");
-  assert.match(nodes.refuse_summary.template, /not one of set_up, read, workspace, comment, reschedule or close/);
+  assert.match(nodes.refuse_summary.template, /not one of set_up, read, workspace, comment, reschedule, schedule or close/);
 });
 
 test("the read step's answer reaches the end of the flow, and the refusal's summary too", () => {
@@ -647,7 +655,7 @@ test("a blank input is named as not named and never quoted", () => {
     assert.equal(render("comment_check", { comment: blank }), "the comment is empty; nothing was written to Plane");
     assert.equal(render("close_check", { close_as: blank }), "close_as is not named; it is done or cancelled; nothing was written to Plane");
     assert.equal(render("reschedule_check", { start_date: blank, due_date: blank }), "neither start_date nor due_date is given; nothing was written to Plane");
-    assert.equal(render("refuse_summary", { request: blank }), "the request is not named; it is one of set_up, read, workspace, comment, reschedule or close; nothing was written to Plane");
+    assert.equal(render("refuse_summary", { request: blank }), "the request is not named; it is one of set_up, read, workspace, comment, reschedule, schedule or close; nothing was written to Plane");
   }
 });
 
@@ -766,4 +774,213 @@ test("workspace wires the status fields and leaves the output empty on other roa
     "workspace_outcome.output -> end.outcome",
     "workspace_summary.output -> end.summary",
   ].sort());
+});
+
+// --- the schedule road: one work item shows one schedule (cinatra#7957) ------
+
+const SCHEDULE = {
+  request: "schedule", project_ref: "acme", schedule_id: "run-1", agent: "Blog writer (@cinatra-ai/blog-agent)",
+  repetition: "0 9 * * 1", time_zone: "Europe/Berlin", cinatra_run_id: "run-9",
+};
+const ONCE = { repetition: "", start_at: "2026-05-04 09:30" };
+const KEY = "acme/schedule:run-1";
+
+// Runs one schedule request along the flow's own control and data edges, so no
+// value is given to a step by hand. `plane` answers a write step's call. An
+// input that is not given, or given as undefined, has the start node's default.
+function schedule(given = {}, plane = () => assert.fail("nothing may be written")) {
+  assert.ok(nodes.schedule_check, "the flow has a road for the schedule request");
+  const named = Object.entries({ ...SCHEDULE, ...given }).filter(([, value]) => value !== undefined);
+  const outputs = { start: { ...Object.fromEntries(start.inputs.map((input) => [input.title, input.default])), ...Object.fromEntries(named) } };
+  const calls = [];
+  const inputsOf = (id) => Object.fromEntries((nodes[id].inputs ?? nodes[id].outputs).map(({ title, default: fallback }) => {
+    const into = flow.data_flow_connections.filter((e) =>
+      e.destination_node.$component_ref === id && e.destination_input === title && e.source_node.$component_ref in outputs);
+    assert.ok(into.length <= 1, `${id}.${title} has one source on this road`);
+    const value = into.length ? outputs[into[0].source_node.$component_ref][into[0].source_output] : fallback;
+    assert.notEqual(value, undefined, `${id}.${title} has a value`);
+    return [title, value];
+  }));
+  const fill = (value, vars) => typeof value === "string"
+    ? value.replace(/\{\{ (\w+) \}\}/g, (_, name) => vars[name])
+    : Object.fromEntries(Object.entries(value).map(([name, inside]) => [name, fill(inside, vars)]));
+  let id = "request_branch";
+  while (id !== "end") {
+    const node = nodes[id];
+    const vars = inputsOf(id);
+    let branch;
+    if (node.component_type === "BranchingNode") {
+      branch = node.mapping[Object.values(vars)[0]] ?? "default";
+    } else if (node.component_type === "ApiNode") {
+      const call = { step: id, tool: node.data.tool, input: fill(node.data.input, vars) };
+      calls.push(call);
+      const answer = plane(call);
+      outputs[id] = Object.fromEntries(node.outputs.map((o) => [o.title, answer[o.title] ?? o.default]));
+    } else {
+      outputs[id] = { output: renderTemplate(node.template, vars) };
+    }
+    const next = toStep(id, branch);
+    assert.equal(next.length, 1, `${id} has one next step`);
+    [id] = next;
+  }
+  const { outcome, items, summary } = inputsOf("end");
+  return { outcome, items: JSON.parse(items), summary, calls };
+}
+// Plane as the connector's create and close tools answer it: a create leaves an
+// item that has the key unchanged, a close changes only the status.
+const planeWith = (held) => ({ tool, input }) => {
+  if (tool === "plane_work_item_create") {
+    return held ? { created: false, item: held } : { created: true, item: { status: "todo", startDate: null, dueDate: null, ...JSON.parse(input.itemJson) } };
+  }
+  assert.equal(tool, "plane_work_item_close");
+  return held ? { item: { ...held, status: input.status } } : { error: { code: "not_found", message: "no work item" } };
+};
+const itemFor = (given = {}) => ({ status: "todo", startDate: null, dueDate: null, ...schedule(given, planeWith(null)).items[0] });
+
+test("a schedule without a work item gets one, under its fixed key", () => {
+  const repeated = schedule({}, planeWith(null));
+  const item = {
+    naturalKey: KEY,
+    title: "Schedule of Blog writer (@cinatra-ai/blog-agent) in Cinatra",
+    body: "Repeats: 0 9 * * 1 (time zone Europe/Berlin). This is the schedule as it was when this work item was made. Cinatra shows its present time and state. Change, pause or end the schedule there.",
+  };
+  assert.deepEqual(repeated.calls.map(({ step, input }) => [step, JSON.parse(input.itemJson)]), [["schedule_create", item]]);
+  assert.deepEqual([repeated.outcome, repeated.items], ["created", [item]]);
+  assert.equal(repeated.summary, `the work item "${KEY}" was made and shows the schedule`);
+  const once = schedule(ONCE, planeWith(null));
+  assert.equal(once.outcome, "created");
+  assert.match(once.items[0].body, /^Starts once: 2026-05-04 09:30 \(time zone Europe\/Berlin\)\. /);
+  assert.deepEqual([once.items[0].startDate, once.items[0].dueDate], ["2026-05-04", "2026-05-04"]);
+  // The item does not name the state, so a paused schedule gets the same one.
+  assert.deepEqual(schedule({ state: "paused" }, planeWith(null)).items, [item]);
+});
+
+test("an item that shows the schedule already is reported as it is", () => {
+  for (const given of [{}, ONCE]) {
+    for (const status of ["backlog", "todo", "in_progress", "blocked"]) {
+      const held = { ...itemFor(given), status };
+      const result = schedule(given, planeWith(held));
+      assert.deepEqual([result.outcome, result.items.length, result.items[0].naturalKey], ["unchanged", 1, KEY], status);
+      assert.equal(result.summary, `the work item "${KEY}" was there before and shows the schedule; nothing was written to Plane`);
+    }
+  }
+});
+
+// Breaks if an item that shows another schedule, or a closed one, is called right.
+test("an item that shows something else is never called right, and nothing is changed", () => {
+  const held = itemFor(ONCE);
+  const REPEATED = { start_at: undefined, repetition: SCHEDULE.repetition };
+  const repeated = itemFor();
+  const { startDate, dueDate, ...noDates } = repeated;
+  assert.equal(schedule({}, planeWith(noDates)).outcome, "unchanged", "a repeated schedule has no dates");
+  const { body, ...noBody } = held;
+  const others = [
+    [{ start_at: "2026-05-04 10:30" }, held], [{ start_at: "2026-05-05 09:30" }, held], [{ time_zone: "UTC" }, held],
+    [{ agent: "Another" }, held], [{ start_at: "", repetition: "0 9 * * 1" }, held],
+    [{}, { ...held, status: "done" }], [{}, { ...held, status: "cancelled" }], [{}, { ...held, body: null }], [{}, noBody],
+    [{}, { ...held, dueDate: "2026-05-05" }], [{}, { ...held, startDate: null }],
+    [REPEATED, { ...repeated, dueDate: "2026-05-05" }], [REPEATED, { ...repeated, startDate: "2026-05-05" }],
+    [REPEATED, { ...repeated, startDate: "" }],
+  ];
+  for (const [change, there] of others) {
+    const result = schedule({ ...ONCE, ...change }, planeWith(there));
+    const label = JSON.stringify([change, there]);
+    assert.deepEqual([result.outcome, result.items], ["failed", []], label);
+    assert.deepEqual(result.calls.map(({ tool }) => tool), ["plane_work_item_create"], label);
+    assert.equal(result.summary, `Plane's answer does not show the work item "${KEY}" as asked; look at its status, title, text and dates in Plane`, label);
+  }
+});
+
+test("an ended schedule closes its work item, with no more than its id and state", () => {
+  const ended = { state: "ended", agent: undefined, repetition: undefined, time_zone: undefined };
+  for (const [given, close_as] of [[{}, "done"], [{ close_as: "done" }, "done"], [{ close_as: "cancelled" }, "cancelled"]]) {
+    const result = schedule({ ...ended, ...given }, planeWith(itemFor()));
+    assert.deepEqual(result, {
+      outcome: "closed", items: [{ naturalKey: KEY, status: close_as }],
+      summary: `the schedule has ended; the work item "${KEY}" was closed as ${close_as}`,
+      calls: [{ step: "schedule_close", tool: "plane_work_item_close", input: { naturalKey: KEY, status: close_as } }],
+    });
+  }
+  assert.equal(schedule(ended, () => ({ item: itemFor() })).outcome, "failed");
+  const missing = schedule(ended, planeWith(null));
+  assert.deepEqual([missing.outcome, missing.items], ["failed", []]);
+  assert.match(missing.summary, /look at it in Plane: not_found: no work item$/);
+});
+
+test("a write without a clear answer is not called done", () => {
+  for (const given of [{}, { state: "ended" }]) {
+    for (const answer of [
+      {}, { item: {} }, { item: { ...itemFor(), naturalKey: "acme/build" }, created: true }, { item: { ...itemFor(), status: "done" }, created: true, error: {} },
+      { error: { code: "conflict", message: "changed meanwhile" } },
+    ]) {
+      const result = schedule(given, () => answer);
+      assert.deepEqual([result.outcome, result.items], ["failed", []], JSON.stringify(answer));
+      assert.match(result.summary, /^the result of writing the work item "acme\/schedule:run-1" is unknown; look at it in Plane/);
+    }
+  }
+});
+
+// Breaks if an answer that contradicts itself counts: a new item is always
+// `todo`, and only the tool can say whether it made the item.
+test("a create that does not say what it did, or says two things, is not called done", () => {
+  const item = itemFor();
+  assert.equal(schedule({}, () => ({ created: true, item })).outcome, "created");
+  assert.equal(schedule({}, () => ({ created: false, item })).outcome, "unchanged");
+  const look = "look at its status, title, text and dates in Plane";
+  const unsaid = `Plane's answer does not say whether the work item "${KEY}" was made; ${look}`;
+  const notNew = `Plane's answer says that the work item "${KEY}" was made, but its status is not that of a new one; ${look}`;
+  const another = `Plane's answer does not show the work item "${KEY}" as asked; ${look}`;
+  for (const [answer, summary] of [
+    // The item shows the schedule: only whether it was made is open.
+    ...[undefined, null, "", "false", 1, 0].map((created) => [{ created, item }, unsaid]),
+    [{ item: { ...item, title: "Another" } }, unsaid],
+    ...["backlog", "in_progress", "blocked", "done"].map((status) => [{ created: true, item: { ...item, status } }, notNew]),
+    // The item shows something else.
+    ...[true, false].map((created) => [{ created, item: { ...item, title: "Another" } }, another]),
+    [{ created: false, item: { ...item, status: "done" } }, another],
+  ]) {
+    const result = schedule({}, () => answer);
+    assert.deepEqual([result.outcome, result.items, result.summary], ["failed", [], summary], JSON.stringify(answer));
+  }
+  // A close makes nothing, so its answer is not asked for that.
+  assert.equal(schedule({ state: "ended" }, () => ({ item })).summary, another);
+});
+
+test("a schedule request with a wrong value is refused before anything is written", () => {
+  for (const [change, reason] of [
+    [{ project_ref: " " }, /^no project reference is named/],
+    [{ project_ref: "a/b" }, /^the project reference "a\/b" holds a character/],
+    [{ project_ref: "a".repeat(121) }, /is longer than 120 characters/],
+    [{ project_ref: ":a" }, /does not start with a letter or a digit/],
+    [{ schedule_id: "" }, /^schedule_id "" is not 1 to 64/],
+    [{ schedule_id: "run:1" }, /^schedule_id "run:1" is not 1 to 64/],
+    [{ schedule_id: "a".repeat(65) }, /is not 1 to 64/],
+    [{ state: "stopped" }, /^state "stopped" is not active, paused or ended/],
+    [{ close_as: "gone" }, /^close_as "gone" is neither done nor cancelled/],
+    [{ state: "ended", schedule_id: "" }, /^schedule_id "" is not 1 to 64/],
+    [{ agent: " " }, /^agent is not one line/],
+    [{ agent: "a\nb" }, /^agent is not one line/],
+    [{ agent: "a".repeat(201) }, /^agent is not one line/],
+    [{ repetition: "" }, /^neither start_at nor repetition is given/],
+    [{ start_at: ONCE.start_at }, /^start_at and repetition are both given/],
+    [{ repetition: "0 9\n* * 1" }, /^repetition is not one line/],
+    [{ time_zone: "" }, /^time_zone is not one line/],
+    ...["2026-05-04", "2026-05-04T09:30", "2026-02-29 09:30", "2026-05-04 24:00", "2026-05-04 09:60", "2026-05-04 9:30", "2026-05-04 09:30Z"]
+      .map((start_at) => [{ repetition: "", start_at }, /is not a date and time in the form YYYY-MM-DD HH:MM/]),
+  ]) {
+    const result = schedule(change);
+    assert.deepEqual([result.outcome, result.items, result.calls], ["refused", [], []], JSON.stringify(change));
+    assert.match(result.summary, reason);
+    assert.match(result.summary, /; nothing was written to Plane$/);
+  }
+  assert.equal(schedule({ repetition: "", start_at: "2028-02-29 00:00" }, planeWith(null)).outcome, "created");
+});
+
+// Breaks if white space around start_at counts as a date in one step and not in another.
+test("white space around start_at is no part of it", () => {
+  for (const start_at of [" ", "\n", "\t "]) {
+    assert.deepEqual(schedule({ start_at }, planeWith(null)).items, schedule({}, planeWith(null)).items);
+    assert.match(schedule({ start_at, repetition: "" }).summary, /^neither start_at nor repetition is given/);
+  }
+  assert.deepEqual(schedule({ ...ONCE, start_at: " 2026-05-04 09:30\n" }, planeWith(null)).items, schedule(ONCE, planeWith(null)).items);
 });

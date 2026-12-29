@@ -1,6 +1,6 @@
 # Plane
 
-Use Plane directly or through Project Manager. Give a project reference and one request per run. Unknown requests are refused. Each write needs **Publish** on a card showing the exact change. Declining ends the run. Reads need no card and write nothing. Once a release is published, add Plane from the Cinatra marketplace.
+Use Plane directly or through Project Manager. Give a project reference and one request per run. Each write needs **Publish** on a card showing the exact change. Declining ends the run. Reads need no card. Once a release is published, add Plane from the Cinatra marketplace.
 
 ## Works with
 
@@ -15,7 +15,7 @@ Use Plane directly or through Project Manager. Give a project reference and one 
 - Setup and `read` report keys, dates, dependencies and assignees. An assignee outside the original set counts as a claim.
 - `workspace` returns `<workspaceSlug>/<projectId>`. Reported unreachability or a blank or missing part returns `failed` and an empty value.
 - Give an `item_key` of this project; a key of another project is refused before any write. `comment` posts exact plain text. `close` changes only status to `done` or `cancelled`.
-- `reschedule` shows old and new dates. Supply `start_date`, `due_date` or both (YYYY-MM-DD). Only supplied dates change. Before approval it refuses missing or duplicate items, no input dates, invalid current or new dates and a due date before the start, including unchanged dates. A reported read failure returns `failed`.
-- Check Plane if the reply fails to confirm the key and comment with ID, status or both dates. The result is unknown (`failed`).
-- Read or write HTTP errors stop the run without an outcome or summary. Check Plane before retrying. A retry after card use writes nothing and its refusal may hide the error. If unused, a retry can write once and report normally.
-- Steps declaring outputs stop with an error unless the reply is a JSON object. A write may already be in Plane. Create declares no outputs and ignores its reply.
+- `reschedule` shows old and new dates. Supply `start_date`, `due_date` or both (YYYY-MM-DD). Only supplied dates change. Before the card it refuses missing or duplicate items, invalid dates and a due date before the start.
+- `schedule` makes one item per schedule of Cinatra, `<project reference>/schedule:<schedule_id>`. Give `agent`, `time_zone`, `state` and either `start_at` (`YYYY-MM-DD HH:MM`) or `repetition`. An item that is there is never changed: when it shows another schedule or is closed, the outcome is `failed`. When `state` is `ended`, it closes the item; `schedule_id` and `state` are enough. `read` leaves these items out.
+- `failed` after a card means that the result is unknown or not as asked: check Plane.
+- HTTP errors stop the run without an outcome or summary. Check Plane before retrying. A retry after card use writes nothing. If unused, a retry can write once.
