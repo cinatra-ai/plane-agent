@@ -3373,6 +3373,30 @@
     },
     {
       "component_type": "DataFlowEdge",
+      "name": "schedule_check_output_to_schedule_summary_plan",
+      "source_node": {
+        "$component_ref": "schedule_check"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "schedule_summary"
+      },
+      "destination_input": "plan"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "schedule_create_created_to_schedule_summary_created",
+      "source_node": {
+        "$component_ref": "schedule_create"
+      },
+      "source_output": "created",
+      "destination_node": {
+        "$component_ref": "schedule_summary"
+      },
+      "destination_input": "created"
+    },
+    {
+      "component_type": "DataFlowEdge",
       "name": "schedule_create_item_to_schedule_summary_item",
       "source_node": {
         "$component_ref": "schedule_create"
@@ -4184,6 +4208,15 @@
           "default": ""
         },
         {
+          "title": "plan",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "created",
+          "default": null
+        },
+        {
           "title": "item",
           "default": null
         },
@@ -4213,7 +4246,7 @@
       ],
       "input_mapping": {},
       "output_mapping": {},
-      "template": "{#- pyagentspec-input-hint: {{ verdict }} {{ item }} {{ error }} {{ item_key }} {{ close_as }} -#}{% if verdict == \"created\" %}the work item {{ item_key|tojson }} was made and shows the schedule{% elif verdict == \"unchanged\" %}the work item {{ item_key|tojson }} was there before and shows the schedule; nothing was written to Plane{% elif verdict == \"closed\" %}the schedule has ended; the work item {{ item_key|tojson }} was closed as {{ close_as }}{% elif not (error or error is mapping) and item is mapping and \"naturalKey\" in item and item[\"naturalKey\"] == item_key %}Plane's answer does not show the work item {{ item_key|tojson }} as asked; look at its status, title, text and dates in Plane{% else %}the result of writing the work item {{ item_key|tojson }} is unknown; look at it in Plane{% if error is mapping and \"code\" in error and error[\"code\"] is string and error[\"code\"]|trim|length > 0 %}: {{ error[\"code\"] }}: {{ error[\"message\"] if \"message\" in error and error[\"message\"] is string and error[\"message\"]|trim|length > 0 else \"no reason was given\" }}{% endif %}{% endif %}",
+      "template": "{#- pyagentspec-input-hint: {{ verdict }} {{ plan }} {{ created }} {{ item }} {{ error }} {{ item_key }} {{ close_as }} -#}{% if verdict == \"created\" %}the work item {{ item_key|tojson }} was made and shows the schedule{% elif verdict == \"unchanged\" %}the work item {{ item_key|tojson }} was there before and shows the schedule; nothing was written to Plane{% elif verdict == \"closed\" %}the schedule has ended; the work item {{ item_key|tojson }} was closed as {{ close_as }}{% elif not (error or error is mapping) and item is mapping and \"naturalKey\" in item and item[\"naturalKey\"] == item_key %}Plane's answer {% if plan == \"create\" and not (created is boolean) %}does not say whether the work item {{ item_key|tojson }} was made{% elif plan == \"create\" and created and \"status\" in item and item[\"status\"] != \"todo\" %}says that the work item {{ item_key|tojson }} was made, but its status is not that of a new one{% else %}does not show the work item {{ item_key|tojson }} as asked{% endif %}; look at its status, title, text and dates in Plane{% else %}the result of writing the work item {{ item_key|tojson }} is unknown; look at it in Plane{% if error is mapping and \"code\" in error and error[\"code\"] is string and error[\"code\"]|trim|length > 0 %}: {{ error[\"code\"] }}: {{ error[\"message\"] if \"message\" in error and error[\"message\"] is string and error[\"message\"]|trim|length > 0 else \"no reason was given\" }}{% endif %}{% endif %}",
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
     },

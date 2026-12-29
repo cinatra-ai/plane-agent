@@ -923,13 +923,24 @@ test("a create that does not say what it did, or says two things, is not called 
   const item = itemFor();
   assert.equal(schedule({}, () => ({ created: true, item })).outcome, "created");
   assert.equal(schedule({}, () => ({ created: false, item })).outcome, "unchanged");
-  for (const answer of [
-    { item }, { created: null, item }, { created: "", item }, { created: "false", item }, { created: 1, item }, { created: 0, item },
-    ...["backlog", "in_progress", "blocked"].map((status) => ({ created: true, item: { ...item, status } })),
+  const look = "look at its status, title, text and dates in Plane";
+  const unsaid = `Plane's answer does not say whether the work item "${KEY}" was made; ${look}`;
+  const notNew = `Plane's answer says that the work item "${KEY}" was made, but its status is not that of a new one; ${look}`;
+  const another = `Plane's answer does not show the work item "${KEY}" as asked; ${look}`;
+  for (const [answer, summary] of [
+    // The item shows the schedule: only whether it was made is open.
+    ...[undefined, null, "", "false", 1, 0].map((created) => [{ created, item }, unsaid]),
+    [{ item: { ...item, title: "Another" } }, unsaid],
+    ...["backlog", "in_progress", "blocked", "done"].map((status) => [{ created: true, item: { ...item, status } }, notNew]),
+    // The item shows something else.
+    ...[true, false].map((created) => [{ created, item: { ...item, title: "Another" } }, another]),
+    [{ created: false, item: { ...item, status: "done" } }, another],
   ]) {
     const result = schedule({}, () => answer);
-    assert.deepEqual([result.outcome, result.items], ["failed", []], JSON.stringify(answer));
+    assert.deepEqual([result.outcome, result.items, result.summary], ["failed", [], summary], JSON.stringify(answer));
   }
+  // A close makes nothing, so its answer is not asked for that.
+  assert.equal(schedule({ state: "ended" }, () => ({ item })).summary, another);
 });
 
 test("a schedule request with a wrong value is refused before anything is written", () => {

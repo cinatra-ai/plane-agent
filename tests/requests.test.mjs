@@ -312,7 +312,7 @@ test("a schedule is written only behind its check, one write per run, and every 
       key, day, "wanted_title from schedule_title.output", "wanted_text from schedule_text.output", ...own("close_as"),
     ],
     schedule_items: ["verdict from schedule_outcome.output", "item_json from schedule_json.output", key, ...own("close_as")],
-    schedule_summary: ["verdict from schedule_outcome.output", ...written("item"), ...written("error"), key, ...own("close_as")],
+    schedule_summary: ["plan from schedule_check.output", "created from schedule_create.created", "verdict from schedule_outcome.output", ...written("item"), ...written("error"), key, ...own("close_as")],
     schedule_refused: ["reason from schedule_check.output"],
   };
   assert.deepEqual(Object.keys(nodes).filter(ofRoad).sort(), Object.keys(sources).sort());
