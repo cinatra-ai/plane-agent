@@ -39,6 +39,8 @@ const isMapping = (value) => value !== null && typeof value === "object" && !Arr
 const isString = (value) => typeof value === "string";
 const isBoolean = (value) => typeof value === "boolean";
 const isNotNone = (value) => value !== null && value !== undefined;
+// In the runtime an empty mapping or list does not count as true.
+const isTrue = (value) => (value !== null && typeof value === "object" ? Object.keys(value).length > 0 : Boolean(value));
 // In the runtime the number 1 equals true and the number 0 equals false.
 const equalsBoolean = (value, wanted) => value === wanted || value === Number(wanted);
 
@@ -77,6 +79,7 @@ function renderTemplate(source, vars) {
     js = js.replace(/(\w+)\s+is mapping\b/g, "isMapping($1)");
     js = js.replace(/([\w.]+(?:\["\w+"\])?) is not none\b/g, "isNotNone($1)");
     js = js.replace(/([\w.]+(?:\["\w+"\])?) == (true|false)\b/g, "equalsBoolean($1, $2)");
+    js = js.replace(/\bnot \((\w+)(?=\)| or )/g, "not (isTrue($1)");
     // operators, outside the string literals only
     js = js.split(/("(?:[^"\\]|\\.)*")/).map((part, index) => (index % 2 === 1 ? part : part
       .replace(/\bnot\s+/g, "!").replace(/\band\b/g, "&&").replace(/\bor\b/g, "||")
@@ -84,7 +87,7 @@ function renderTemplate(source, vars) {
     if (/(?<!\|)\|(?!\|)/.test(js.replace(/"(?:[^"\\]|\\.)*"/g, '""'))) throw new Error(`unsupported template construct: ${expr}`);
     return js;
   };
-  const scope = { isIn, isMapping, isString, isBoolean, isNotNone, equalsBoolean, none: null, ...vars };
+  const scope = { isIn, isMapping, isString, isBoolean, isNotNone, isTrue, equalsBoolean, none: null, ...vars };
   const evaluate = (expr) => new Function("scope", `with (scope) { return (${toJs(expr)}); }`)(scope);
   let out = "";
   // run the token list, with if/for blocks handled by recursion over matching tags
