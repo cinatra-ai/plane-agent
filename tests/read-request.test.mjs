@@ -33,11 +33,14 @@ function reachableFrom(first) {
 // template text computes. This evaluates the constructs these templates use
 // (set, for, if/elif/else, inline if, `|length`, `|tojson`, `|int` on a slice,
 // `|reject("in", x)|list|length`, `~`, `not`, `and`, `or`, `in`, `not in`,
-// `|trim`, `is mapping`, `is string`, `is boolean`) and fails on any other filter or test.
+// `|trim`, `is mapping`, `is string`, `is boolean`, `is not none`) and fails on any other filter or test.
 const isIn = (needle, hay) => (Array.isArray(hay) || typeof hay === "string" ? hay.includes(needle) : Object.hasOwn(hay, needle));
 const isMapping = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const isString = (value) => typeof value === "string";
 const isBoolean = (value) => typeof value === "boolean";
+const isNotNone = (value) => value !== null && value !== undefined;
+// In the runtime the number 1 equals true and the number 0 equals false.
+const equalsBoolean = (value, wanted) => value === wanted || value === Number(wanted);
 
 function renderTemplate(source, vars) {
   const tokens = [];
@@ -72,6 +75,8 @@ function renderTemplate(source, vars) {
     js = js.replace(/([\w.]+\.slice\([^()]*\))\|int/g, "(Number($1) || 0)");
     js = js.replace(/("[^"]*"|\w+)\s+(not\s+)?in\s+(\[[^\]]*\]|"[^"]*"|\w+)/g, (_, needle, negated, hay) => `${negated ? "!" : ""}isIn(${needle}, ${hay})`);
     js = js.replace(/(\w+)\s+is mapping\b/g, "isMapping($1)");
+    js = js.replace(/([\w.]+(?:\["\w+"\])?) is not none\b/g, "isNotNone($1)");
+    js = js.replace(/([\w.]+(?:\["\w+"\])?) == (true|false)\b/g, "equalsBoolean($1, $2)");
     // operators, outside the string literals only
     js = js.split(/("(?:[^"\\]|\\.)*")/).map((part, index) => (index % 2 === 1 ? part : part
       .replace(/\bnot\s+/g, "!").replace(/\band\b/g, "&&").replace(/\bor\b/g, "||")
@@ -79,7 +84,7 @@ function renderTemplate(source, vars) {
     if (/(?<!\|)\|(?!\|)/.test(js.replace(/"(?:[^"\\]|\\.)*"/g, '""'))) throw new Error(`unsupported template construct: ${expr}`);
     return js;
   };
-  const scope = { isIn, isMapping, isString, isBoolean, ...vars };
+  const scope = { isIn, isMapping, isString, isBoolean, isNotNone, equalsBoolean, none: null, ...vars };
   const evaluate = (expr) => new Function("scope", `with (scope) { return (${toJs(expr)}); }`)(scope);
   let out = "";
   // run the token list, with if/for blocks handled by recursion over matching tags
@@ -772,16 +777,18 @@ test("workspace wires the status fields and leaves the output empty on other roa
 
 const SCHEDULE = {
   request: "schedule", project_ref: "acme", schedule_id: "run-1", agent: "Blog writer (@cinatra-ai/blog-agent)",
-  start_at: "", repetition: "0 9 * * 1", time_zone: "Europe/Berlin", state: "active", close_as: "done", cinatra_run_id: "run-9",
+  repetition: "0 9 * * 1", time_zone: "Europe/Berlin", cinatra_run_id: "run-9",
 };
 const ONCE = { repetition: "", start_at: "2026-05-04 09:30" };
 const KEY = "acme/schedule:run-1";
 
 // Runs one schedule request along the flow's own control and data edges, so no
-// value is given to a step by hand. `plane` answers a write step's call.
+// value is given to a step by hand. `plane` answers a write step's call. An
+// input that is not given, or given as undefined, has the start node's default.
 function schedule(given = {}, plane = () => assert.fail("nothing may be written")) {
   assert.ok(nodes.schedule_check, "the flow has a road for the schedule request");
-  const outputs = { start: { ...SCHEDULE, ...given } };
+  const named = Object.entries({ ...SCHEDULE, ...given }).filter(([, value]) => value !== undefined);
+  const outputs = { start: { ...Object.fromEntries(start.inputs.map((input) => [input.title, input.default])), ...Object.fromEntries(named) } };
   const calls = [];
   const inputsOf = (id) => Object.fromEntries((nodes[id].inputs ?? nodes[id].outputs).map(({ title, default: fallback }) => {
     const into = flow.data_flow_connections.filter((e) =>
@@ -859,12 +866,18 @@ test("an item that shows the schedule already is reported as it is", () => {
 // Breaks if an item that shows another schedule, or a closed one, is called right.
 test("an item that shows something else is never called right, and nothing is changed", () => {
   const held = itemFor(ONCE);
+  const REPEATED = { start_at: undefined, repetition: SCHEDULE.repetition };
+  const repeated = itemFor();
+  const { startDate, dueDate, ...noDates } = repeated;
+  assert.equal(schedule({}, planeWith(noDates)).outcome, "unchanged", "a repeated schedule has no dates");
   const { body, ...noBody } = held;
   const others = [
     [{ start_at: "2026-05-04 10:30" }, held], [{ start_at: "2026-05-05 09:30" }, held], [{ time_zone: "UTC" }, held],
     [{ agent: "Another" }, held], [{ start_at: "", repetition: "0 9 * * 1" }, held],
     [{}, { ...held, status: "done" }], [{}, { ...held, status: "cancelled" }], [{}, { ...held, body: null }], [{}, noBody],
     [{}, { ...held, dueDate: "2026-05-05" }], [{}, { ...held, startDate: null }],
+    [REPEATED, { ...repeated, dueDate: "2026-05-05" }], [REPEATED, { ...repeated, startDate: "2026-05-05" }],
+    [REPEATED, { ...repeated, startDate: "" }],
   ];
   for (const [change, there] of others) {
     const result = schedule({ ...ONCE, ...change }, planeWith(there));
@@ -876,9 +889,9 @@ test("an item that shows something else is never called right, and nothing is ch
 });
 
 test("an ended schedule closes its work item, with no more than its id and state", () => {
-  const ended = { state: "ended", agent: "", repetition: "", time_zone: "" };
-  for (const close_as of ["done", "cancelled"]) {
-    const result = schedule({ ...ended, close_as }, planeWith(itemFor()));
+  const ended = { state: "ended", agent: undefined, repetition: undefined, time_zone: undefined };
+  for (const [given, close_as] of [[{}, "done"], [{ close_as: "done" }, "done"], [{ close_as: "cancelled" }, "cancelled"]]) {
+    const result = schedule({ ...ended, ...given }, planeWith(itemFor()));
     assert.deepEqual(result, {
       outcome: "closed", items: [{ naturalKey: KEY, status: close_as }],
       summary: `the schedule has ended; the work item "${KEY}" was closed as ${close_as}`,
@@ -911,7 +924,7 @@ test("a create that does not say what it did, or says two things, is not called 
   assert.equal(schedule({}, () => ({ created: true, item })).outcome, "created");
   assert.equal(schedule({}, () => ({ created: false, item })).outcome, "unchanged");
   for (const answer of [
-    { item }, { created: null, item }, { created: "", item }, { created: "false", item },
+    { item }, { created: null, item }, { created: "", item }, { created: "false", item }, { created: 1, item }, { created: 0, item },
     ...["backlog", "in_progress", "blocked"].map((status) => ({ created: true, item: { ...item, status } })),
   ]) {
     const result = schedule({}, () => answer);
